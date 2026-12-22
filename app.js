@@ -1079,6 +1079,7 @@ function vehicle(x, z, color, yaw = 0, auto = false, suv = false) {
   o.rotation.y = yaw;
   o.auto = auto;
   o.speed = auto ? 10 + rand() * 8 : 0;
+  if(auto)o.trafficCruise=o.speed;
   cars.push(o);
   return o;
 }
@@ -1430,6 +1431,7 @@ function soundStep(now) {
 }
 function switchCarRadioSong() {
   radio = (radio+1)%3;
+  if(rally){sfx.playChime(true);rally.radioUntil=performance.now()+2200;drawRaceRadio();return}
   if (inside) monitorSlot = radio ? "radioSong"+radio : "off";
   sfx.playChime(true);
   say("♫ " + stations[radio] + (heat && radio ? "　解除通緝後播放" : ""), 2.2);
@@ -2251,6 +2253,7 @@ crawler=buildCrawler();
 cars.push(crawler);
 crawler.position.copy(safeSpot(crawler.position,crawler));
 for (let o of people) if (contact(null, o.position, 0)) o.position.copy(safeSpot(o.position));
+npcArrangeTraffic();
 function crowdAt(q, except, r) {
   return people.some(
     (o) => o !== except && !o.dead && (o.position.x - q.x) ** 2 + (o.position.z - q.z) ** 2 < r * r,
@@ -2308,7 +2311,7 @@ function stepPeople(dt) {
     let overlap = contact(null, q, 0);
     if (overlap) {
       let car = overlap.v;
-      if (car && car !== hero && abs(car.speed || 0) > 0.1) {
+      if (car && car === ride && car !== hero && abs(car.speed || 0) > 0.1) {
         let a = car.rotation.y;
         pedestrianImpact(car, car.position, a, V(-sin(a), 0, -cos(a)).multiplyScalar(car.speed));
         if (o.dead) continue;
@@ -2501,48 +2504,205 @@ function drive(dt) {
     routeTime = 0;
   }
 }
+// 市區一般 NPC 車輛：以車體碰撞圓預判前方空間，保持車距、路口讓行。
+function npcPedestrianClear(o,q,a){
+  if(q.y>1.65)return true;
+  const shape=footprint(o,q,a);
+  for(const walker of people){
+    const b=walker.position;
+    if(walker.dead||abs(b.x-q.x)>10||abs(b.z-q.z)>10)continue;
+    for(const [x,z,r] of shape)if((x-b.x)**2+(z-b.z)**2<(r+.62)**2)return false;
+  }
+  return true;
+}
+function npcStepClear(o,n,a){
+  return !contact(o,n,a)&&npcPedestrianClear(o,n,a);
+}
+function npcFollowingSpeed(o,cruise){
+  const q=o.position,a=o.rotation.y,fx=-sin(a),fz=-cos(a),v=max(0,o.speed||0);
+  const look=max(22,v*1.5+v*v/12),shape=footprint(o,q,a);
+  let cap=cruise;
+  // 沿前進方向對車身碰撞圓做掃描，而非以中心距離判定相鄰車道。
+  const consider=(x,z,r,lead)=>{
+    for(const [X,Z,u] of shape){
+      const dx=x-X,dz=z-Z,along=dx*fx+dz*fz,side=abs(dx*fz-dz*fx),sum=r+u+.12;
+      if(along<=0||along>look||side>=sum)continue;
+      const gap=along-Math.sqrt(sum*sum-side*side);
+      const free=max(0,gap-1.0);
+      cap=min(cap,Math.sqrt(lead*lead+14*free),max(0,lead+(gap-1.4-v*.78)*.85));
+    }
+  };
+  for(const other of [...cars,...cops]){
+    if(other===o||abs(other.position.y-q.y)>4||dist(other.position,q)>look+9)continue;
+    const b=other.position;
+    // 預測迎面或橫向車輛為靜止障礙；同向車輛以其實際車速跟隨。
+    const heading=other.rotation.y,alignment=cos(heading-a);
+    const lead=(other.auto||other===ride)&&!other.disabledFor&&alignment>.85?max(0,(other.speed||0)*alignment):0;
+    for(const [x,z,r] of footprint(other,b,heading))consider(x,z,r,lead);
+  }
+  for(const walker of people){
+    const b=walker.position;
+    if(walker.dead||dist(b,q)>look+4)continue;
+    consider(b.x,b.z,.65,0);
+    // 也預測行人的下一小段移動，車輛提早讓行。
+    if(walker.dir)consider(b.x,b.z+walker.dir*(walker.flee>0?2.8:1.15),.65,0);
+  }
+  if(!ride&&!inside&&p.y<1.7&&dist(p,q)<look+4)consider(p.x,p.z,.6,0);
+  return cap;
+}
+// 交通循環維持完整車輛數；僅在原有邊界或遠離玩家的堵塞路段接續車流。
+function npcLanePoint(lane,t){
+  const a=(lane%4)*pi/2,r=roads[Math.floor(lane/4)%roads.length];
+  return {a,q:abs(cos(a))>.5?V(r+cos(a)*2.55,0,t):V(t,0,r-sin(a)*2.55)};
+}
+function npcFindLane(o,seed,edge=false,far=false){
+  const slots=[-208,-175,-146,-112,-82,-47,-17,17,47,82,112,146,175,208];
+  for(let j=0;j<28*slots.length;j++){
+    const lane=(seed+j*11)%28,t=slots[(Math.floor(j/28)+seed*3+lane)%slots.length];
+    let {q,a}=npcLanePoint(lane,t);
+    if(edge){const forward=V(-sin(a),0,-cos(a));if(abs(forward.x)>.5)q.x=-Math.sign(forward.x)*208;else q.z=-Math.sign(forward.z)*208;}
+    if(far&&(dist(p,q)<115||dist(cam.position,q)<115))continue;
+    if(cars.some(b=>b!==o&&dist(b.position,q)<6))continue;
+    const next=q.clone().addScaledVector(V(-sin(a),0,-cos(a)),6);
+    if(npcStepClear(o,q,a)&&npcStepClear(o,next,a))return {q,a};
+  }
+  return null;
+}
+function npcParkSlot(o,seed){
+  // 將可供玩家使用的停放車移到路邊，且不佔用十字路口。
+  for(let j=0;j<84;j++){
+    const k=(seed+j*13)%84,r=roads[k%7],seg=Math.floor(k/7)%6,
+      z=roads[seg]+(Math.floor(k/42)?39:25),q=V(r+6.15,0,z);
+    if(npcStepClear(o,q,0)&&!cars.some(b=>b!==o&&dist(b.position,q)<5.7))return {q,a:0};
+  }
+  return null;
+}
+function npcArrangeTraffic(legacy=false){
+  const list=[];
+  for(let i=2;i<min(60,cars.length);i++){
+    const o=cars[i];
+    if(!legacy)o.trafficLegacy={pos:o.position.clone(),yaw:o.rotation.y};
+    if(o===ride||o.disabledFor>0)continue;
+    const unchanged=!!o.trafficLegacy&&dist(o.position,o.trafficLegacy.pos)<.25&&abs(turn(o.rotation.y-o.trafficLegacy.yaw))<.05;
+    if(legacy&&!o.auto&&!unchanged)continue;
+    const moving=i>=34||i%3!==0;
+    list.push({o,i,moving,old:o.position.clone(),angle:o.rotation.y});
+    o.position.set(1100+i*8,0,1100);
+  }
+  for(const a of list.sort((x,y)=>Number(x.moving)-Number(y.moving))){
+    const {o,i,moving,old,angle}=a;
+    const place=moving?npcFindLane(o,i*5):npcParkSlot(o,i);
+    if(!place){o.position.copy(old);o.rotation.y=angle;continue}
+    o.position.copy(place.q);o.rotation.set(0,place.a,0);
+    o.auto=moving;o.trafficCruise=moving?12+i%5:null;o.speed=moving?o.trafficCruise:0;
+    o.trafficWait=0;o.trafficDetour=null;o.stuck=0;
+  }
+}
+function npcIntersectionPlan(){
+  const groups=new Map();
+  for(const o of cars){
+    o.trafficGate=null;if(!o.auto||o===ride||o.disabledFor>0||o.trafficDetour)continue;
+    const a=o.rotation.y,fx=-sin(a),fz=-cos(a),q=o.position;
+    const axis=abs(fx)>.5?'x':'z',cross=axis==='x'?'z':'x',sign=axis==='x'?Math.sign(fx):Math.sign(fz);
+    const lane=roads.reduce((best,r)=>abs(r-q[cross])<abs(best-q[cross])?r:best,roads[0]);
+    if(abs(lane-q[cross])>7)continue;
+    const ahead=roads.map(r=>({r,d:(r-q[axis])*sign})).filter(b=>b.d>=-10&&b.d<23).sort((x,y)=>x.d-y.d)[0];
+    if(!ahead)continue;
+    const key=axis==='x'?ahead.r+','+lane:lane+','+ahead.r;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push({o,d:ahead.d,axis});
+  }
+  for(const items of groups.values()){
+    const inCross=items.filter(x=>x.d<9);
+    const chosen=(inCross.length?inCross:items).sort((a,b)=>(a.d-(a.o.trafficWait||0)*.9)-(b.d-(b.o.trafficWait||0)*.9))[0];
+    // 若交會區內車輛長時間受阻，允許其他方向在原碰撞預判下通過，避免互相無限等待。
+    if(chosen.d<9&&(chosen.o.trafficWait||0)>3.5)continue;
+    for(const x of items)if(x!==chosen&&x.axis!==chosen.axis&&x.d>=9)x.o.trafficGate=max(0,x.d-10);
+  }
+}
+function npcDetourPoint(path,s){
+  const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
+  const drift=path.shift*(smooth(s/6.5)-smooth((s-19)/8));
+  return path.origin.clone().addScaledVector(path.forward,s).addScaledVector(path.right,drift);
+}
+function npcTryDetour(o){
+  const a=o.rotation.y,q=o.position,fx=-sin(a),fz=-cos(a),rx=cos(a),rz=-sin(a);
+  const lane=roads.reduce((best,r)=>abs(r-(abs(fx)>.5?q.z:q.x))<abs(best-(abs(fx)>.5?q.z:q.x))?r:best,roads[0]);
+  const side=(abs(fx)>.5?q.z-lane:q.x-lane)*(abs(fx)>.5?rz:rx);
+  if(side>3.6||side<.3)return false;
+  const path={origin:q.clone(),forward:V(fx,0,fz),right:V(rx,0,rz),shift:min(3.25,6.1-side),s:0,length:27,angle:a};
+  if(path.shift<2.3)return false;
+  for(let s=.5;s<=27;s+=.5){
+    const n=npcDetourPoint(path,s),to=npcDetourPoint(path,min(27,s+.2)),from=npcDetourPoint(path,max(0,s-.2)),d=to.sub(from);
+    if(!npcStepClear(o,n,Math.atan2(-d.x,-d.z)))return false;
+    if(abs(n.x)>209||abs(n.z)>209)return false;
+  }
+  o.trafficDetour=path;return true;
+}
+function npcAdvanceDetour(o,dt){
+  const d=o.trafficDetour,next=min(d.length,d.s+4.6*dt),q=npcDetourPoint(d,next),direction=npcDetourPoint(d,min(d.length,next+.2)).sub(npcDetourPoint(d,max(0,next-.2))),a=Math.atan2(-direction.x,-direction.z);
+  if(!npcStepClear(o,q,a)){o.speed=0;return false}
+  o.position.copy(q);o.rotation.y=a;o.speed=4.6;d.s=next;o.trafficWait=0;
+  if(next>=d.length){o.rotation.y=d.angle;o.trafficDetour=null;}
+  return true;
+}
+function npcRecycleAllowed(o){
+  if(dist(o.position,p)>105&&dist(o.position,cam.position)>105)return true;
+  if(dist(o.position,p)<40||dist(o.position,cam.position)<40)return false;
+  const toward=o.position.clone().sub(cam.position).normalize();
+  return cam.getWorldDirection(V()).dot(toward)<-.18;
+}
+function npcRecycle(o,edge=false){
+  const result=npcFindLane(o,max(0,cars.indexOf(o))*7+Math.floor(time)%28,edge,!edge);
+  if(!result)return false;
+  o.position.copy(result.q);o.rotation.set(0,result.a,0);o.speed=6;o.trafficWait=0;o.trafficDetour=null;return true;
+}
+
 function traffic(dt) {
+  npcIntersectionPlan();
   for (let o of [...cars, ...cops]) {
     if(o.condition<100)carConditionStep(o,dt);
-    if (o === ride||o.disabledFor>0) continue;
-    if (o.wait > 0) o.wait -= dt;
-    let q = o.position,
-      a = o.rotation.y;
-    if (o.impulse) {
-      let n = q.clone().addScaledVector(o.impulse, dt);
-      if (!contact(o, n, a)) {
-        pedestrianImpact(o, n, a, o.impulse);
-        q.copy(n);
-      }
-      o.impulse.multiplyScalar(Math.exp(-dt * 5));
-      if (o.impulse.length() < 0.1) o.impulse = null;
+    if(o===ride||o.disabledFor>0)continue;
+    if(o.wait>0)o.wait=max(0,o.wait-dt);
+    const q=o.position,a=o.rotation.y;
+    if(o.impulse){
+      const n=q.clone().addScaledVector(o.impulse,dt);
+      if(npcStepClear(o,n,a))q.copy(n);
+      else o.impulse.set(0,0,0);
+      o.impulse.multiplyScalar(Math.exp(-dt*5));
+      if(o.impulse.length()<.1)o.impulse=null;
     }
-    if (!o.auto || o.wait > 0) continue;
-    let n = q.clone().addScaledVector(V(-sin(a), 0, -cos(a)), o.speed * dt);
-    if (abs(n.x) > 214) n.x = -Math.sign(n.x) * 213;
-    if (abs(n.z) > 214) n.z = -Math.sign(n.z) * 213;
-    if (!contact(o, n, a)) {
-      if (
-        dist(n, q) < 5 &&
-        pedestrianImpact(
-          o,
-          n,
-          a,
-          n
-            .clone()
-            .sub(q)
-            .multiplyScalar(1 / max(dt, 0.001)),
-        )
-      )
-        o.wait = 1.6;
-      q.copy(n);
-      o.stuck = 0;
-    } else if ((o.stuck = (o.stuck || 0) + dt) > 3) {
-      o.rotation.y += pi;
-      o.stuck = 0;
+    if(!o.auto)continue;
+    o.trafficRetry=max(0,(o.trafficRetry||0)-dt);
+    if(!Number.isFinite(o.trafficCruise))o.trafficCruise=clamp(o.speed||13,10,18);
+    if(o.wait>0){o.speed=0;continue}
+    if(o.trafficDetour){
+      if(npcAdvanceDetour(o,dt))continue;
+      o.trafficWait=(o.trafficWait||0)+dt;
+      if(o.trafficWait>6&&!o.trafficRetry&&npcRecycleAllowed(o)){o.trafficRetry=1;if(npcRecycle(o))continue;}
+      continue;
+    }
+    let target=npcFollowingSpeed(o,o.trafficCruise);
+    if(o.trafficGate!=null)target=min(target,o.trafficGate*2.2,Math.sqrt(o.trafficGate*14));
+    o.speed=max(0,o.speed||0);
+    o.speed=target<o.speed?max(target,o.speed-9*dt):min(target,o.speed+3.2*dt);
+    const n=q.clone().addScaledVector(V(-sin(a),0,-cos(a)),o.speed*dt);
+    // 只在世界原有交通循環邊界安全地接續，不在塞車時突然掉頭。
+    const edge=abs(n.x)>214||abs(n.z)>214;
+    if(abs(n.x)>214)n.x=-Math.sign(n.x)*213;
+    if(abs(n.z)>214)n.z=-Math.sign(n.z)*213;
+    if(npcStepClear(o,n,a)){q.copy(n);o.stuck=0}
+    else if(edge&&npcRecycle(o,true))continue;
+    else{o.speed=0;o.stuck=(o.stuck||0)+dt}
+    o.trafficWait=o.speed<.45?(o.trafficWait||0)+dt:0;
+    if(o.trafficWait>4.5&&!o.trafficRetry){
+      o.trafficRetry=.9;
+      if(o.trafficGate==null&&!o.trafficDetour&&npcTryDetour(o))continue;
+      if(o.trafficWait>8&&npcRecycleAllowed(o))npcRecycle(o);
     }
   }
 }
+
 function cameraStep(dt) {
   let air = ride === plane;
   if (ride) {
@@ -2624,20 +2784,11 @@ function police(dt) {
       continue;
     }
     let a = Math.atan2(q.x - p.x, q.z - p.z);
-    if (!contact(o, q, a)) o.rotation.y = a;
+    if (npcStepClear(o,q,a)) o.rotation.y = a;
     if (d > 8 && !(o.wait > 0)) {
       for (let i of [0, 0.8, -0.8, 1.58, -1.58]) {
         let n = q.clone().addScaledVector(V(-sin(a + i), 0, -cos(a + i)), dt * (ride ? 29 : 7));
-        if (!contact(o, n, o.rotation.y)) {
-          pedestrianImpact(
-            o,
-            n,
-            o.rotation.y,
-            n
-              .clone()
-              .sub(q)
-              .multiplyScalar(1 / max(dt, 0.001)),
-          );
+        if (npcStepClear(o,n,o.rotation.y)) {
           q.copy(n);
           break;
         }
@@ -3224,6 +3375,7 @@ function save(slot = "auto") {
       climb,
       ride: cars.indexOf(ride),
       tankApronVersion:1,
+      trafficFlowVersion:1,
       cars: cars.map((o) => [...o.position.toArray(), o.rotation.y, o.speed, o.auto,o.condition??100,o.disabledFor||0]),
       drones: drones.map((o) => [o.position.x, o.life]),
       pin: pin?.toArray(),
@@ -3349,10 +3501,13 @@ function restore(slot) {
     o.rotation.set(0, a[3], 0, "YXZ");
     o.speed = a[4];
     o.auto = a[5];
+    o.trafficCruise=o.auto?clamp(o.trafficCruise||o.speed||13,10,18):null;
     o.impulse = null;
     o.wait = o.stuck = 0;
+    o.trafficWait=0;o.trafficDetour=null;
     o.visible = true;
   });
+  if(!d.trafficFlowVersion)npcArrangeTraffic(true);
   if (d.jump && !ride) {
     glide = d.jump;
     canopy.visible = true;
@@ -3747,6 +3902,7 @@ function pollPad(dt) {
     padX=x;padRT=gp.buttons[7].value;padLT=gp.buttons[6].value;padBrake=down[1];padTurbo=down[5];
     if(tap(9))return pauseRace();
     if(tap(14))rally.view=(rally.view+1)%3;
+    if(tap(2))switchCarRadioSong();
     return;
   }
   if(mode==="director"){
@@ -5916,8 +6072,14 @@ function chartRace(el,live=true){
   }
   c.restore();
 }
+function drawRaceRadio(){
+  const el=$('raceRadio');
+  el.textContent='♫  '+stations[radio];
+  el.classList.toggle('radioChange',!!(rally?.radioUntil>performance.now()));
+}
 function drawRace(){
   let r=rally,o=r.field[0],rank=sortedDrivers().indexOf(o)+1;
+  drawRaceRadio();
   $('raceRank').textContent=r.solo?'TT':rank+' / 9';
   $('raceLap').textContent='第 '+o.lap+' / '+r.laps+' 圈';
   $('raceTime').textContent=prettyTime(r.elapsed);
@@ -5941,7 +6103,7 @@ function drawRace(){
   $('raceBend').textContent=r.hold>0?r.splitText:abs(o.d)>6.25?'路肩減速':abs(t.k)>.009?
     ((t.k>0?'↰ 左彎':'↱ 右彎')+'  '+(o.v**2*abs(t.k)>28?'減速':'前方 '+Math.round(t.dist)+' m')):'直線加速';
   $('raceBend').classList.toggle('slow',abs(o.d)>6.25||o.v**2*abs(t.k)>28);
-  $('raceHelp').textContent=padLive?'RT 油門　LT 煞車　左桿轉向　Menu 暫停':'W 油門　S 煞車　A D 選線　C 視角　P 暫停';
+  $('raceHelp').textContent=padLive?'RT 油門　LT 煞車　左桿轉向　Menu 暫停　X 電台':'W 油門　S 煞車　A D 選線　C 視角　P 暫停　R 電台';
   if(c.boost)$('raceHelp').textContent+=padLive?'　RB 氮氣':'　Shift 氮氣';
   chartRace(raceMap);
 }
@@ -5968,6 +6130,7 @@ function circuitKey(e){
   if(mode==='race'){
     if(k==='KeyP'||k==='Escape')return pauseRace();
     if(k==='KeyC')rally.view=(rally.view+1)%3;
+    if(k==='KeyR')switchCarRadioSong();
     if(k==='KeyL'){
       lite=!lite;ridge.light.castShadow=gl.shadowMap.enabled=sun.castShadow=!lite;resize();
     }

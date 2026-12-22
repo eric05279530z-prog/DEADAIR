@@ -797,6 +797,10 @@ body.filming:not(.cleanShot) #directorUI{display:block}
 @media(max-width:680px){.gtGarage{width:min(525px,86vw);padding:8px}.gtChoices{grid-template-columns:repeat(2,minmax(0,1fr))}#panel[data-mode="pit"] #btns{max-width:88vw}}
 @media(max-height:650px){#panel[data-mode="pit"] #raceSketch{height:82px}.gtGarage{padding:8px 10px}.gtInfo{margin-top:5px}.gtStats{margin-top:5px;gap:4px 12px}.gtTitle{margin-bottom:5px}}
 
+#raceRadio{position:absolute;left:50%;bottom:calc(4% + 42px);transform:translateX(-50%);background:#0a1124c9;color:#d6e6f1;padding:5px 12px;border-radius:6px;font:700 clamp(10px,1vw,14px) system-ui;white-space:nowrap;transition:color .15s,background .15s}
+#raceRadio.radioChange{background:#173f43ef;color:#9dffe6}
+@media(max-height:580px),(max-width:680px){#raceRadio{bottom:4%}}
+
 #tankSight{position:absolute;transform:translate(-50%,-50%);width:28px;height:28px;border:2px solid currentColor;border-radius:50%;filter:drop-shadow(0 1px 2px #0b0c16);pointer-events:none}
 #tankSight::before{content:"";position:absolute;inset:10px;background:currentColor;border-radius:50%;box-shadow:-15px 0 currentColor,15px 0 currentColor,0 15px currentColor,0 -15px currentColor}
 #tankSight::after{content:attr(data-label);position:absolute;left:50%;top:34px;transform:translateX(-50%);padding:3px 7px;border-radius:3px;background:#050a1ebf;white-space:nowrap;font:bold 12px system-ui;letter-spacing:1px;font-variant-numeric:tabular-nums}
