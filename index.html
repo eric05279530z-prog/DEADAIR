@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>死訊頻道 VIII • DEAD AIR 97.4</title>
-    <link rel="stylesheet" href="./style.css?v=974director3" />
-    <script defer src="./app.js?v=974director3"></script>
+    <link rel="stylesheet" href="./style.css?v=974north9" />
+    <script defer src="./app.js?v=974north9"></script>
   </head>
   <body>
     <div id="audioNotice" role="status" hidden></div>
@@ -45,9 +45,24 @@
       <canvas id="radar" width="320" height="320"></canvas>
       <div id="talk"></div>
       <div id="tip"></div>
+      <div id="tankSight" hidden></div>
       <div id="dot">＋</div>
       <div id="hit"></div>
     </div>
+    <div id="raceHUD" hidden>
+      <div class="stageTop"><div><small id="raceCourse">北環山道</small><strong id="raceRank"></strong><span id="raceLap"></span></div>
+      <div><strong id="raceTime"></strong><span id="raceSplit"></span></div></div>
+      <div id="raceTrack"><div id="raceProgress"></div></div>
+      <div id="raceSector"></div><div id="raceCount"></div><div id="raceBend"></div>
+      <canvas id="raceMap" width="380" height="380"></canvas>
+      <div id="raceDial"><strong id="raceSpeed"></strong> km/h<div><div id="raceSpeedBar"></div></div></div>
+      <div id="raceCarLabel"></div><div id="raceNitro" hidden><span>NITRO　<b id="raceNitroText"></b></span><div class="nitroTrack"><i id="raceNitroFill"></i></div></div>
+      <div id="raceHelp"></div><button id="racePause" aria-label="暫停比賽">Ⅱ</button>
+    </div>
+    <aside id="achievementToast" role="status" aria-live="polite" aria-atomic="true" hidden>
+      <div class="achToastIcon" aria-hidden="true">✓</div>
+      <div><small>成就解鎖</small><strong id="achievementToastName"></strong><p id="achievementToastDesc"></p></div>
+    </aside>
     <section id="panel">調校海岸頻率中…</section>
     <noscript>請啟用 JavaScript 後重新載入。</noscript>
   </body>

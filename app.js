@@ -312,7 +312,7 @@ class ViceRadioAndSFXEngine {
     });
   }
   missing(key){
-    musicNotice("音樂載入失敗　"+(pickedFiles[key]||CUSTOM_MUSIC_SLOTS[key])+"　請檢查檔名或按 J 選本機音檔");
+    if(pickedFiles[key])musicNotice("無法播放所選音樂，按 J 重新選擇");
   }
   // 初始化 Web Audio API（必須由使用者點擊按鈕觸發一次）
   init() {
@@ -516,7 +516,7 @@ function resize() {
   still = false;
   gl.setSize(innerWidth, innerHeight);
   gl.setPixelRatio(
-    min(lite ? 0.85 : devicePixelRatio, lite ? 1 : 1.75, Math.sqrt(4200000 / (innerWidth * innerHeight))),
+    min(lite ? 0.85 : devicePixelRatio, lite ? 1 : 2, Math.sqrt(6000000 / (innerWidth * innerHeight))),
   );
   cam.aspect = innerWidth / innerHeight;
   cam.updateProjectionMatrix();
@@ -875,6 +875,39 @@ sign(
   15,
 );
 batch(city);
+// 固定的夕照反射貼圖。每個分區共用六面，不需要每台車逐幀重繪環境。
+function duskMap(urban){
+  const size=256,faces=[];
+  for(let side=0;side<6;side++){
+    const face=document.createElement("canvas");face.width=face.height=size;
+    const ctx=face.getContext("2d"),sky=ctx.createLinearGradient(0,0,0,size);
+    for(let [t,c] of [[0,"#344871"],[.24,"#7d7fa2"],[.38,"#ffaba0"],[.47,"#ffdbad"],[.51,"#373545"],[1,"#0f1322"]])sky.addColorStop(t,c);
+    ctx.fillStyle=side===2?"#344871":side===3?"#0f1322":sky;
+    ctx.fillRect(0,0,size,size);
+    if(side!==2&&side!==3){
+      if(side===5){
+        const flare=ctx.createRadialGradient(163,103,0,163,103,95);
+        flare.addColorStop(0,"#fffbe2");flare.addColorStop(1,"#ff915000");
+        ctx.fillStyle=flare;ctx.fillRect(0,0,size,size);
+      }
+      if(urban)for(let j=0;j<16;j++){
+        const x=16*j,h=14+Math.floor(24*(1+sin(j*13.93+side*4.2)));
+        ctx.fillStyle=j%2?'#26253c':'#2a3048';ctx.fillRect(x,130-h,15,h);
+        ctx.fillStyle=j%3===0?'#86dbed':'#f59a89';ctx.fillRect(x,130-h,1,h);
+        for(let y=134-h;y<127;y+=6)if(sin(y*j)>0)ctx.fillRect(x+4,y,8,2);
+      }else{
+        for(let j=0;j<256;j++){
+          let h=8+7*sin(j*.086)+13*sin(side*8+j*.025)**2+5*sin(j*3.76);
+          ctx.fillStyle='#273440';ctx.fillRect(j,131-h,1,h);
+        }
+      }
+    }
+    faces.push(face);
+  }
+  const env=new T.CubeTexture(faces);env.needsUpdate=true;return env;
+}
+const urbanReflection=duskMap(true);
+
 function car(c, police = false, suv = false) {
   let g = group(scene),
     h = suv ? 1.58 : 1.26;
@@ -898,7 +931,7 @@ function car(c, police = false, suv = false) {
     piece(
       g,
       geo,
-      new T.MeshStandardMaterial({ color: m, side: T.DoubleSide, metalness: 0.38, roughness: 0.23 }),
+      new T.MeshStandardMaterial({ color: m, side: T.DoubleSide, metalness: 0.38, roughness: 0.23, envMap:urbanReflection, envMapIntensity:m===glass?.72:.30 }),
       0,
       0,
       0,
@@ -1291,6 +1324,7 @@ function summonCar() {
         let a = yaw - (da * pi) / 2,
           q = V(p.x - r * sin(a), 0, p.z - r * cos(a));
         if (contact(o, q, h) || crowdAt(q, null, 2.8) || !roadClear(p, q, 0.35)) continue;
+        setCarState(o);
         o.position.copy(q);
         o.rotation.set(0, h, 0, "YXZ");
         o.visible = true;
@@ -1372,6 +1406,7 @@ function soundInit() {
   } catch {}
 }
 function currentSlot() {
+  if (rally) return radio ? "radioSong"+radio : null;
   if (mode === "sound" && previewSlot) return previewSlot==="off"?null:previewSlot;
   if (mode === "intro" || !hasStarted) return "menu";
   if (mode === "credits" || mode === "epilogue") return "credits";
@@ -1385,6 +1420,7 @@ function soundStep(now) {
   if (mode === "studio" && logoStart===null) return;
   let dt = Math.max(0, Math.min(0.12, (now - musicClock) / 1000));
   musicClock = now;
+  if(rally){sfx.update(dt,rally.field[0].v*3.6,true,0,currentSlot(),mode==="race");return}
   sfx.update(dt, ride ? ride.speed * 3.6 : 0, !!ride, heat, currentSlot(), mode === "play");
   footClock -= dt;
   if (mode === "play" && !ride && footClock <= 0 && (keys.KeyW || keys.KeyS || keys.KeyA || keys.KeyD)) {
@@ -1547,6 +1583,7 @@ function tone(f, d, v = 0.035, w = "sine", end = f) {
   a.stop(t + d);
 }
 function panel(title, body, buttons) {
+  cannonHeld=cannonTap=tankPad=false;
   $("panel").dataset.mode = mode;
   firing = pressed = false;
   document.exitPointerLock?.();
@@ -1571,6 +1608,7 @@ function resume() {
   routeTime = 0;
   last = performance.now();
   mode = "play";
+  achievementUnlock("city_start");
   $("panel").style.display = "none";
   $("hud").style.display = "block";
   lock();
@@ -1590,7 +1628,7 @@ function start() {
   brief();
 }
 const help =
-  "<p>WASD 移動或駕駛　Shift 跑步　空白鍵 煞車<br>F 上下載具　E 互動／商店　M 地圖　J 音樂　H 脫離卡死<br>滑鼠瞄準、左鍵射擊　1–4 切槍　R 換彈<br>飛機 WASD 或方向鍵控制推力、煞車和左右轉向<br>Q 或空白鍵爬升　E 下降　Shift 渦輪 ×1.45<br>F 離機或跳傘　G 任務導航　車內 R 或 T 換歌<br>L 切換畫質　C 切換視角　滑鼠旋轉鏡頭<br>K 作弊　B 快速存檔　P 暫停或讀檔<br>I 進出室內　E 操作設備<br>M 點圖導航　Esc 釋放滑鼠，點畫面重新瞄準</p>";
+  "<p>WASD 移動或駕駛　Shift 跑步　空白鍵 車輛煞車<br>山道入口按 E 參賽　機場坦克按 F 駕駛　左鍵／Q 開砲<br>F 上下載具　E 互動／商店　M 地圖　J 音樂　H 脫離卡死<br>滑鼠瞄準、左鍵射擊　1–4 切槍　R 換彈<br>飛機 WASD 或方向鍵控制推力、煞車和左右轉向<br>Q 或空白鍵爬升　E 下降　Shift 渦輪 ×1.45<br>F 離機或跳傘　G 任務導航　車內 R 或 T 換歌<br>L 切換畫質　C 切換視角　滑鼠旋轉鏡頭<br>K 作弊　B 快速存檔　P 暫停或讀檔<br>I 進出室內　E 操作設備<br>M 點圖導航　Esc 釋放滑鼠，點畫面重新瞄準</p>";
 function shop(note = "") {
   if (!inside?.market || inside.armory || dist(roomPos, { x: 0, z: -3.25 }) >= 2.36) return;
   mode = "shop";
@@ -1679,6 +1717,8 @@ let firing = false,
   pressed = false;
 onkeydown = (e) => {
   let k = e.code;
+  if(rally)return circuitKey(e);
+  if(mode==="achievements"&&k==="Escape"){e.preventDefault?.();return achievementReturn?.()}
   if(mode==="director"){
     if(e.metaKey||e.ctrlKey||e.altKey)return;
     e.preventDefault?.();
@@ -1715,8 +1755,10 @@ onkeydown = (e) => {
     return resume();
   if (k == "KeyH" && ["play", "pause", "shop", "map", "cheats"].includes(mode)) return recoverPlayer();
   if (mode != "play") return;
+  if(k==="KeyQ"&&ride===crawler){cannonTap=true;return}
   if (k==="KeyU")return document.body.classList.toggle("hideGameHUD");
   if (glide && !["KeyP", "KeyM", "KeyH", "KeyJ", "KeyB"].includes(k)) return;
+  if (k==="KeyE" && !inside && ride!==plane && dist(p,hillEntry)<12)return openRidge();
   if (k == "KeyJ") return soundPanel();
   if (k == "KeyI") {
     if (inside) leaveRoom();
@@ -1744,6 +1786,7 @@ onkeydown = (e) => {
   if (k == "KeyL") {
     lite = !lite;
     gl.shadowMap.enabled = !lite;
+    if(ridge)ridge.light.castShadow=!lite;
     sun.castShadow = !lite;
     resize();
     say(lite ? "效能模式" : "高畫質模式");
@@ -1768,7 +1811,7 @@ onkeyup = (e) => (keys[e.code] = false);
 onblur = () => {
   keys = {};
   firing = false;
-  if (mode == "play") pause();
+  if (mode==="race")pauseRace();else if (mode == "play") pause();
 };
 
 onmousemove = (e) => {
@@ -1802,13 +1845,17 @@ onmousedown = (e) => {
     if (mode == "play" && !document.pointerLockElement) lock();
     return;
   }
+  if(mode==="play"&&ride===crawler&&e.button===0){
+    if(!document.pointerLockElement)lock();
+    cannonHeld=cannonTap=true;return;
+  }
   if (mode == "play" && ride && !document.pointerLockElement) lock();
   if (mode == "play" && !ride && e.button == 0) {
     if (!document.pointerLockElement) lock();
     firing = pressed = true;
   }
 };
-onmouseup = () => (firing = false);
+onmouseup = () => {firing=false;cannonHeld=false};
 let ray = new T.Ray(),
   trace = new T.Line(
     new T.BufferGeometry().setFromPoints([V(), V()]),
@@ -1900,6 +1947,7 @@ function damage(n) {
   tone(85, 0.14, 0.08, "triangle", 32);
 }
 function death() {
+  resetCannon();
   endGlide();
   resetMotion();
   mode = "dead";
@@ -1948,6 +1996,7 @@ let tracking = false,
   blendCam = 0,
   lagYaw = 0;
 function resetMotion() {
+  cannonHeld=cannonTap=tankPad=false;
   tracking = false;
   takeTime = blendCam = lagYaw = 0;
   if (cam.fov !== 65) {
@@ -1975,10 +2024,172 @@ for (let s of [-1, 1]) {
   wings.push([2.3 * s, 4.23, 1.21], [1.1 * s, 4, 1.26]);
 }
 for (let i of [-1, 1]) for (let j of [-1, 1]) body.push([0.87 * i, 2.08 * j, 0.32]);
+// H-74 履帶坦克。加在舊有車輛清單最後，保留既有存檔的車輛編號。
+const tankApron=V(235,0,184);
+function buildCrawler(){
+  const g=group(scene), hull=group(g), top=group(g,0,1.62,.12);
+  const steel=0x263844, jade=0x518080, edge=0x93b1ac, rubber=0x111722, amber=0xff8d45;
+  const bands=[];
+  box(hull,rubber,0,.62,0,2.65,.73,4.6);
+  box(hull,steel,0,1.12,0,3.24,.68,4.86);
+  box(hull,jade,0,1.4,.02,3.16,.41,4.3);
+  box(hull,jade,0,1.17,-2.28,3.18,.47,.85).rotation.x=-.52;
+  for(const side of [-1,1]){
+    box(hull,rubber,1.35*side,.53,0,.68,.92,4.68);
+    box(hull,steel,1.37*side,1.14,0,.83,.28,5.1);
+    box(hull,amber,1.79*side,1.19,0,.04,.08,4.86);
+    for(let i=-3;i<=3;i++) {
+      let z=i*.64;
+      for(const [x,r,m] of [[1.69,.72,rubber],[1.71,.56,jade],[1.73,.43,steel],[1.76,.21,edge]])
+        cyl(hull,m,x*side,.53,z,r,.055,r).rotation.z=pi/2;
+      box(hull,jade,side*1.77,1,z,.11,.31,.57);
+    }
+    for(let j=0;j<5;j++)box(hull,edge,1.24*side,1.62,.89+j*.22,.44,.03,.1);
+    for(let j=0;j<3;j++)box(hull,steel,1.25*side,1.58,-1.72+j*.3,.63,.17,.23).rotation.x=-.15;
+    box(hull,cyan,1.32*side,1.22,-2.64,.44,.16,.06);
+    box(hull,pink,1.39*side,1.12,2.558,.44,.12,.05);
+    let strip=new T.InstancedMesh(cube,mat(0x39404a),48);
+    strip.castShadow=true; g.add(strip); bands.push(strip);
+  }
+  for(let j=-3;j<=3;j++)box(hull,rubber,j*.23,1.37,2.245,.12,.35,.25);
+  cyl(hull,rubber,0,1.6,.12,2,.22,2);
+  cyl(top,steel,0,.18,0,2.23,.31,2.23);
+  box(top,jade,0,.43,.1,2.05,.57,1.82);
+  for(const s of [-1,1]){
+    box(top,steel,s*.97,.36,.14,.32,.49,1.52).rotation.z=s*.27;
+    box(top,amber,s*1.12,.37,.55,.075,.36,.18);
+    box(top,cyan,s*.63,.47,-.831,.51,.09,.03);
+  }
+  cyl(top,steel,-.35,.75,.29,.84,.13,.84);
+  cyl(top,jade,-.35,.84,.29,.68,.12,.68);
+  cyl(top,steel,.66,1.26,.74,.042,1.46,.042);
+  oval(top,gold,.66,2,.74,.085,.09,.085);
+  // 砲塔、砲管與發射點共用同一組旋轉，讓畫面與準星對齊。
+  box(top,steel,0,.425,-.93,.68,.53,.52);
+  batch(hull);
+  top.position.set(0,0,0);batch(top);top.position.set(0,1.62,.12);
+  const barrel=group(top,0,.43,-1.05);
+  for(const [z,d,l,m] of [[-1.27,.28,2.54,steel],[-.365,.44,.72,jade],[-.78,.46,.09,amber],[-1.97,.33,.15,jade],[-2.4,.44,.45,steel],[-2.46,.452,.093,amber],[-2.63,.31,.024,rubber]]){
+    cyl(barrel,m,0,0,z,d,l,d).rotation.x=pi/2;
+  }
+  const muzzle=group(barrel,0,0,-2.68);
+  g.turret=top;g.barrel=barrel;g.muzzle=muzzle;
+  function pose(){
+    top.rotation.y=orbit;
+    barrel.rotation.x=clamp(-.033-tilt*.55,-.27,.25);
+  }
+  g.aim=pose;
+  const tread=new T.Object3D(), per=8.08+pi*.92;
+  let offsets=[0,0];
+  g.spin=(v,spin,dt)=>{
+    pose();
+    for(let k=0;k<2;k++){
+      offsets[k]=(offsets[k]+(v+(k?1:-1)*spin*1.35)*dt+per)%per;
+      for(let i=0;i<48;i++){
+        let t=(i/48*per+offsets[k])%per, z,y,a;
+        if(t<4.04){z=2.02-t;y=.99;a=0}
+        else if(t<4.04+pi*.46){a=(t-4.04)/.46;z=-2.02-.46*sin(a);y=.53+.46*cos(a)}
+        else if(t<8.08+pi*.46){z=-2.02+t-4.04-pi*.46;y=.07;a=pi}
+        else {a=pi+(t-8.08-pi*.46)/.46;z=2.02-.46*sin(a);y=.53+.46*cos(a)}
+        tread.position.set(k?1.35:-1.35,y,z);tread.rotation.x=-a;
+        tread.scale.set(.76,.098,per/48-.038);tread.updateMatrix();
+        bands[k].setMatrixAt(i,tread.matrix);
+      }
+      bands[k].instanceMatrix.needsUpdate=true;
+    }
+  };
+  g.spin(0,0,0);g.speed=0;g.auto=false;g.position.copy(tankApron);
+  g.treadBody=[];
+  for(let x of [-.95,.95])for(let z of [-1.74,-.58,.58,1.74])g.treadBody.push([x,z,.89]);
+  return g;
+}
+// 任務導航的前方高度預測；只用來調整爬升速度，禁止直接改變飛機高度。
+function flightFloor(q,v){
+  const speed=hypot(v.x,v.z), forward=speed>.5 ? v.clone().multiplyScalar(1/speed) : V(-sin(yaw),0,-cos(yaw));
+  const look=clamp(speed*2.3,45,165),span=6.64-.72*abs(bank);
+  let floor=.001;
+  for(const b of blocks){
+    if(q.y>b.h+7 || abs(q.x-b.x)>b.w+look+11 || abs(q.z-b.z)>b.l+look+11)continue;
+    // 平行街道時用機身與機翼的實際投影，避免用大圓封死通道
+    for(const wing of [false,true]){
+      let dx=abs(forward.x),dz=abs(forward.z),
+          hx=b.w+.35+(wing?span*dz+dx:4.7*dx+dz),
+          hz=b.l+.42+(wing?span*dx+dz:4.7*dz+dx);
+      let tx=b.x-q.x,tz=b.z-q.z,near=0,far=look;
+      if(dx<.00001){if(abs(tx)>hx)continue}
+      else{let a=tx/forward.x;near=max(near,a-hx/dx);far=min(far,a+hx/dx)}
+      if(dz<.00001){if(abs(tz)>hz)continue}
+      else{let a=tz/forward.z;near=max(near,a-hz/dz);far=min(far,a+hz/dz)}
+      if(far<near)continue;
+      const h=b.h+2.65+(wing?abs(bank)*2.9:0);
+      const rise=clamp(1-near/look,0,1);
+      floor=max(floor,h*rise*rise*(3-2*rise));
+    }
+  }
+  for(const b of posts){
+    let x=b.x-q.x,z=b.z-q.z;
+    if(q.y>b.h+2||abs(x)>look+8||abs(z)>look+8)continue;
+    let along=x*forward.x+z*forward.z;
+    if(along>=-4 && along<look && abs(x*forward.z-z*forward.x)<span+.3)
+      floor=max(floor,(b.h+1.2)*clamp(1-(along-4)/look,0,1));
+  }
+  return floor;
+}
+// 逐段檢查機身及機翼。比對高度，避免跨越屋頂時被牆面卡住。
+function flightOverlap(q,a){
+  let score=0;
+  const shape=footprint(plane,q,a), clearance=max(0,3.1*abs(bank)-.8);
+  for(const b of blocks){
+    const depth=b.h+clearance-q.y;
+    if(depth<=0 || abs(q.x-b.x)>b.w+9 || abs(q.z-b.z)>b.l+9)continue;
+    for(const [x,z,r] of shape){
+      const dx=x-clamp(x,b.x-b.w-.15,b.x+b.w+.15),dz=z-clamp(z,b.z-b.l-.15,b.z+b.l+.15);
+      const overlap=r*r-dx*dx-dz*dz;
+      if(overlap>0)score+=overlap*depth;
+    }
+  }
+  for(const b of posts){
+    const depth=b.h+clearance-q.y;
+    if(depth<=0 || abs(b.x-q.x)>9 || abs(b.z-q.z)>9)continue;
+    for(const [x,z,r] of shape){
+      const overlap=(r+b.r)**2-(x-b.x)**2-(z-b.z)**2;
+      if(overlap>0)score+=overlap*depth;
+    }
+  }
+  return score;
+}
+function flightStep(q,v,dt){
+  // 島外保留迴轉半徑，接近遠端邊界才引導返航。
+  if(abs(q.x)>460 || abs(q.z)>440){
+    const dir=Math.atan2(q.x,q.z);
+    yaw+=clamp(turn(dir-yaw),-dt*2.7,dt*2.7);
+    q.x=clamp(q.x,-535,535);q.z=clamp(q.z,-515,515);
+    plane.returning=.9;
+  }
+  if((abs(q.x)>275||abs(q.z)>255)&&q.y<min(p.y,.8)){
+    q.y=p.y;climb=max(0,climb);
+  }
+  const prior=flightOverlap(p,yaw);
+  const clear=n=>{const d=flightOverlap(n,yaw);return d<.00001 || d<prior-.00001};
+  if(clear(q))return q;
+  // 先沿兩個水平軸嘗試滑行，並保留玩家要求的垂直位移。
+  const x=V(q.x,q.y,p.z),z=V(p.x,q.y,q.z),vertical=V(p.x,q.y,p.z);
+  const xc=clear(x),zc=clear(z);
+  plane.safety=.4;
+  if(xc&&(!zc||abs(v.x)>abs(v.z))){v.z=0;return x}
+  if(zc){v.x=0;return z}
+  v.x=v.z=0;
+  if(clear(vertical))return vertical;
+  climb=0;
+  return p.clone();
+
+}
+
+let crawler=null;
 function footprint(o, q, a) {
   let c = cos(a),
     s = sin(a);
-  return (o === plane ? wings : o ? body : feet).map(([x, z, r]) => [
+  return (o === plane ? wings : o?.treadBody || (o ? body : feet)).map(([x, z, r]) => [
     q.x + x * c + z * s,
     q.z + z * c - x * s,
     r,
@@ -1986,7 +2197,7 @@ function footprint(o, q, a) {
 }
 function contact(o, q, a, ignoreHero = false) {
   let shape = footprint(o, q, a),
-    R = o === plane ? 8 : o ? 2.6 : 0.5;
+    R = o === plane ? 8 : o?.treadBody ? 3.3 : o ? 2.6 : 0.5;
   for (let [x, z, r] of shape)
     if (abs(x) + r > 284 || abs(z) + r > 264)
       return { x: -Math.sign(x) * +(abs(x) + r > 284), z: -Math.sign(z) * +(abs(z) + r > 264) };
@@ -2014,8 +2225,8 @@ function contact(o, q, a, ignoreHero = false) {
       b = h ? v.position : p;
     if (
       abs(q.y - b.y) > 4 ||
-      abs(q.x - b.x) > R + (h === plane ? 8 : 2.6) ||
-      abs(q.z - b.z) > R + (h === plane ? 8 : 2.6)
+      abs(q.x - b.x) > R + (h === plane ? 8 : h?.treadBody ? 3.3 : 2.6) ||
+      abs(q.z - b.z) > R + (h === plane ? 8 : h?.treadBody ? 3.3 : 2.6)
     )
       continue;
     for (let [x, z, r] of footprint(h, b, v.rotation.y))
@@ -2036,6 +2247,9 @@ for (let o of cars)
   if (contact(o, o.position, o.rotation.y)) o.position.copy(safeSpot(o.position, o, o.rotation.y));
 const reserveCars = [0x00bfba, 0xff9726, 0x954afa].map((paint, i) => vehicle(950 + i * 10, 0, paint));
 for (let o of reserveCars) o.visible = false;
+crawler=buildCrawler();
+cars.push(crawler);
+crawler.position.copy(safeSpot(crawler.position,crawler));
 for (let o of people) if (contact(null, o.position, 0)) o.position.copy(safeSpot(o.position));
 function crowdAt(q, except, r) {
   return people.some(
@@ -2135,6 +2349,7 @@ function enter() {
   if (ride) return exitCar();
   let o = nearest();
   if (!o) return say("靠近車門或飛機再按 F");
+  if (o.disabledFor>0)return say("車輛受損　"+Math.ceil(o.disabledFor)+" 秒後修復",1.4);
   ride = o;
   o.impulse = null;
   o.auto = false;
@@ -2143,6 +2358,7 @@ function enter() {
   pitch = 0;
   resetMotion();
   lock();
+  if(o===crawler)say("H-74　W S 行駛　A D 迴轉　滑鼠瞄準　左鍵或 Q 開砲",4);
   if (o === plane) {
     assist = stage == 3;
     say("W 推力　A D 轉向　Q 或空白鍵爬升　E 俯衝　F 跳傘", 5);
@@ -2187,6 +2403,8 @@ function drive(dt) {
     if (s > 34 && abs(err) > 0.6) F = 0;
   }
   if (air) {
+    plane.safety=max(0,(plane.safety||0)-dt);
+    plane.returning=max(0,(plane.returning||0)-dt);
     let cap = 51 * (turbo ? 1.45 : 1),
       ground = p.y < 0.001;
     if (F < 0) {
@@ -2195,23 +2413,35 @@ function drive(dt) {
     } else if (F > 0 || turbo) s += dt * (turbo ? 32 : 18) * (turbo ? 1 : F);
     else s *= Math.exp(-dt * (ground ? 0.76 : 0.055));
     s = clamp(s, ground ? -9 : 0, cap);
+    const beforeRoll=p.y>.001?flightOverlap(p,yaw):0, oldBank=bank;
     bank = ease(bank, L, auto ? 5.3 : 3.7, dt);
-    yaw += bank * dt * (ground ? 1.03 : 1.25) * clamp(s / 9, -1, 1);
+    if(p.y>.001 && flightOverlap(p,yaw)>beforeRoll+.00001)bank=oldBank;
+    yaw += bank * dt * (ground ? 1.03 : 1.25) * (ground?clamp(s / 9,-1,1):max(.42,clamp(s/9,0,1)));
     let vertical = up * 22;
-    if (s < 14) vertical = ground ? 0 : -min(9, 3 + p.y);
+    if (s < 14 && (ground || up<=0)) vertical = ground ? 0 : (up<0?-min(9,3+p.y):0);
     else if (up < 0) vertical = -min(-up * 22, 3.4 + p.y * 0.93);
     else if (ground && s < 20) vertical = 0;
     else if (!up && s >= 20 && p.y < 8 && (p.y > 0.05 || F > 0 || turbo) && !auto)
       vertical = clamp((8 - p.y) * 0.85, 0, 5.8);
-    if (auto && s < 17) vertical = 0;
+    if(auto && s>=17){
+      const ahead=flightFloor(p,V(-sin(yaw)*s,0,-cos(yaw)*s));
+      if(ahead>p.y)vertical=max(vertical,clamp((ahead-p.y)*1.3,0,22));
+    }
+    if (auto && s < 17 && ground) vertical = 0;
     climb = ease(climb, vertical, 3.6, dt);
     if ((ground && climb < 0) || (p.y >= 150 && climb > 0)) climb = 0;
+  } else if(ride===crawler) {
+    s=clamp(s+dt*F*14,-9,20)*Math.exp(-dt*(keys.Space||padBrake?6:F?.12:1.55));
+    steer=ease(steer,L,6,dt);
+    yaw+=dt*steer*1.56*(1-abs(s)*.018);
+    crawler.spin(s,steer,dt);
   } else {
     s = clamp(s + dt * F * 24, -15, 46) * Math.exp(-dt * (keys.Space || padBrake ? 4 : F ? 0.055 : 0.82));
     steer = ease(steer, L, 7 * weatherGrip, dt);
     yaw += steer * dt * (2.43 - abs(s) * 0.018) * clamp(s / 7, -1, 1);
   }
-  if (contact(ride, p, yaw)) yaw = oldYaw;
+  if ((!air || p.y<=.001) && contact(ride, p, yaw)) yaw = oldYaw;
+  else if(air && p.y>.001 && flightOverlap(p,yaw)>flightOverlap(p,oldYaw)+.00001)yaw=oldYaw;
   let f = V(-sin(yaw), 0, -cos(yaw)),
     v = f.clone().multiplyScalar(s).add(drift),
     n = max(1, Math.ceil(((v.length() + abs(climb)) * dt) / 0.38));
@@ -2219,6 +2449,9 @@ function drive(dt) {
     let q = p.clone().addScaledVector(v, dt / n);
     if (air) {
       q.y = clamp(q.y + (climb * dt) / n, 0, 150);
+      if(q.y>.001 || p.y>.001){
+        q=flightStep(q,v,dt/n);
+      }
       if (q.y == 0 && p.y > 0) {
         if (climb < -14 && !bump) {
           damage(15);
@@ -2228,27 +2461,24 @@ function drive(dt) {
         climb = 0;
       }
     }
+    if(air && q.y>.001){
+      p.copy(q);
+      continue;
+    }
+    if(air && p.y>.001 && contact(ride,q,yaw)){
+      climb=0;v.set(0,0,0);
+      break;
+    }
     let hit = contact(ride, q, yaw);
     if (!hit) {
       if (pedestrianImpact(ride, q, yaw, v)) v.multiplyScalar(air ? 0.99 : 0.89);
       p.copy(q);
       continue;
     }
-    if (air && p.y > 0 && q.y >= p.y) {
-      p.y = q.y;
-    }
-    if (air && q.y < p.y && !contact(ride, V(q.x, p.y, q.z), yaw)) {
-      climb = 6;
-      p.set(q.x, p.y, q.z);
-      continue;
-    }
-    impact(hit, v);
-    if (air && p.y > 0) {
-      climb = 18;
-      v.multiplyScalar(0.25);
-    }
+    impact(hit,v);
     break;
   }
+  if(air && p.y>.001)f.set(-sin(yaw),0,-cos(yaw));
   ride.speed = air ? clamp(f.dot(v), p.y > 0 ? 0 : -9, 51 * (turbo ? 1.45 : 1)) : f.dot(v);
   drift
     .copy(v)
@@ -2273,7 +2503,8 @@ function drive(dt) {
 }
 function traffic(dt) {
   for (let o of [...cars, ...cops]) {
-    if (o === ride) continue;
+    if(o.condition<100)carConditionStep(o,dt);
+    if (o === ride||o.disabledFor>0) continue;
     if (o.wait > 0) o.wait -= dt;
     let q = o.position,
       a = o.rotation.y;
@@ -2316,14 +2547,14 @@ function cameraStep(dt) {
   let air = ride === plane;
   if (ride) {
     freeLook -= dt;
-    if (freeLook <= 0) {
+    if (freeLook <= 0 && ride!==crawler) {
       orbit = ease(orbit, 0, 3, dt);
       tilt = ease(tilt, 0, 3, dt);
     }
   }
   let a = yaw + orbit,
     el = ride ? clamp(0.22 + tilt - (air ? climb * 0.009 : 0), -0.19, 1.06) : -pitch + 0.1,
-    back = (air ? [16, 24, 10] : ride ? [8.4, 13, 5.6] : [4.3, 6.4, 2.4])[viewMode];
+    back = (air ? [16, 24, 10] : ride===crawler ? [10.4,15,7.4] : ride ? [8.4, 13, 5.6] : [4.3, 6.4, 2.4])[viewMode];
   if (!ride) tracking = false;
   blendCam = ease(blendCam, tracking ? 1 : 0, 4.7, dt);
   if (Math.abs(blendCam - Number(tracking)) < 0.001) blendCam = Number(tracking);
@@ -2342,7 +2573,7 @@ function cameraStep(dt) {
       ((air ? 0.13 : 0.075) + 0.052 * sin(takeTime * 0.64) - el + tilt - (air ? climb * 0.006 : 0));
     back += blendCam * ((air ? 23 : 10.3) + speedRatio * 2.3 - back);
   }
-  let base = p.clone().add(V(0, air ? 3 : ride ? 1.68 : 1.58, 0)),
+  let base = p.clone().add(V(0, air ? 3 : ride===crawler ? 2.4 : ride ? 1.68 : 1.58, 0)),
     off = V(sin(a) * cos(el), sin(el), cos(a) * cos(el))
       .multiplyScalar(back)
       .add(V(ride ? 0 : 0.62 * cos(a), 0, ride ? 0 : -0.62 * sin(a)));
@@ -2645,6 +2876,7 @@ function atlas() {
     '<div class="grid"><canvas id=atlas width=850 height=850></canvas><div><small>ROUTE　/　01</small><h3 id=distance></h3><p>點選地圖，標記最近道路<br>青色　自訂導航<br>金色　主線目標<br>綠色 ＋ 補給站　紫色 ◆ 槍店<br>紅圈　駛出範圍解除通緝<br>飛行時顯示直線航向</p></div></div>',
     [
       ["返回 M", resume],
+      ["導航至山道入口",()=>{pin=hillEntry.clone();plan();resume()}],
       ["最近補給站", () => pickShop(false)],
       ["最近槍店", () => pickShop(true)],
       [
@@ -2991,7 +3223,8 @@ function save(slot = "auto") {
       bank,
       climb,
       ride: cars.indexOf(ride),
-      cars: cars.map((o) => [...o.position.toArray(), o.rotation.y, o.speed, o.auto]),
+      tankApronVersion:1,
+      cars: cars.map((o) => [...o.position.toArray(), o.rotation.y, o.speed, o.auto,o.condition??100,o.disabledFor||0]),
       drones: drones.map((o) => [o.position.x, o.life]),
       pin: pin?.toArray(),
     };
@@ -3010,7 +3243,7 @@ function read(slot) {
   try {
     let d = JSON.parse(localStorage.getItem("974v2-" + slot));
     return d?.v === 2 &&
-      [cars.length, cars.length - reserveCars.length].includes(d.cars?.length) &&
+      [cars.length, cars.length-1, cars.length-1-reserveCars.length].includes(d.cars?.length) &&
       d.stage >= 0 &&
       d.stage <= 5 &&
       d.gate >= 0 &&
@@ -3052,6 +3285,7 @@ function slots(home = false, note = "") {
 function restore(slot) {
   let d = read(slot);
   if (!d) return;
+  resetCannon();
   endGlide();
   leaveRoom();
   people.forEach((o, i) => {
@@ -3104,7 +3338,13 @@ function restore(slot) {
   ride = cars[d.ride] || null;
   pin = d.pin ? V(...d.pin) : null;
   cars.forEach((o, i) => {
-    let a = d.cars[i] || [950 + 10 * i, 0, 0, 0, 0, false];
+    let a = d.cars[i] || (o===crawler ? [...tankApron.toArray(),0,0,false] : [950 + 10 * i, 0, 0, 0, 0, false]);
+    if(o===crawler){
+      const oldParking=!d.tankApronVersion && abs(a[0]+5.1)<.25 && abs(a[2]-43)<.25;
+      if(!d.cars[i] || (oldParking && ride!==crawler))a=[...safeSpot(tankApron,o).toArray(),0,0,false];
+      o.spin(0,0,1);
+    }
+    setCarState(o,a[6]??100,a[7]||0);
     o.position.fromArray(a);
     o.rotation.set(0, a[3], 0, "YXZ");
     o.speed = a[4];
@@ -3152,6 +3392,7 @@ function pause() {
     ["脫離卡死 H", recoverPlayer],
     ["♫ 音樂 J", () => soundPanel()],
     ["存檔與讀檔", () => slots()],
+    ["成就", () => showAchievements(pause)],
     ["作弊 K", cheats],
     ["地圖 M", atlas],
     [
@@ -3173,6 +3414,8 @@ function intro() {
     "<p>凌晨三點，電台宣讀了妹妹的死訊。<br>三分鐘後，她打來了。</p>",
     [
       ["新遊戲　▶", newGame],
+      ["北環山道　⚑", () => openRidge(true)],
+      ["成就　" + achievementCount() + "/" + achievementCatalog.length, () => showAchievements(intro)],
       ["搖桿", () => showPadGuide(true)],
       ["讀取進度", () => slots(true)],
       ["♫ 音樂", () => soundPanel(true)],
@@ -3457,7 +3700,7 @@ let padX = 0,
   wasStick = false,
   padPoint = null;
 const padHelp =
-  "<p><b>搖桿　／　標準配置</b><br>左搖桿移動或駕駛　右搖桿轉鏡頭　Y 上下車或跳傘<br>RT 射擊或加速　LT 煞車或倒退　A 互動　B 進出建築<br>X 換彈或換電台　LB 切換武器　RB 奔跑或渦輪<br>飛機左搖桿左右轉向、後拉爬升、前推俯衝　A 拉升　B 下降<br>方向鍵 ↑ 任務導航　↓ 脫離卡死　← 視角　→ 作弊<br>View 地圖　Menu 暫停　選單用方向鍵、A 確認、B 返回<br>地圖用左搖桿移動游標，X 設定導航。</p>";
+  "<p><b>搖桿　／　標準配置</b><br>左搖桿移動或駕駛　右搖桿轉鏡頭　Y 上下車或跳傘<br>RT 射擊或加速　LT 煞車或倒退　A 互動　B 進出建築<br>X 換彈或換電台　LB 切換武器　RB 奔跑、渦輪或坦克開砲<br>飛機左搖桿左右轉向、後拉爬升、前推俯衝　A 拉升　B 下降<br>方向鍵 ↑ 任務導航　↓ 脫離卡死　← 視角　→ 作弊<br>View 地圖　Menu 暫停　選單用方向鍵、A 確認、B 返回<br>地圖用左搖桿移動游標，X 設定導航。</p>";
 function showPadGuide(home) {
   mode = "guide";
   panel("<h2>搖桿</h2>", padHelp, [["返回", home ? intro : pause]]);
@@ -3470,8 +3713,9 @@ function pollPad(dt) {
     );
   } catch {}
   padX = padY = padRT = padLT = padUp = 0;
-  padFire = padTurbo = padBrake = false;
+  padFire = padTurbo = padBrake = tankPad = false;
   if (!gp) {
+    if(padLive && mode==="race")pauseRace();
     if(droneCam)droneCam.pad=[];
     if (padLive) {
       padLive = false;
@@ -3499,6 +3743,12 @@ function pollPad(dt) {
     y = dead(gp.axes[1]),
     rx = dead(gp.axes[2]),
     ry = dead(gp.axes[3]);
+  if(mode==="race"){
+    padX=x;padRT=gp.buttons[7].value;padLT=gp.buttons[6].value;padBrake=down[1];padTurbo=down[5];
+    if(tap(9))return pauseRace();
+    if(tap(14))rally.view=(rally.view+1)%3;
+    return;
+  }
   if(mode==="director"){
     droneCam.pad=[x,y,rx,ry,gp.buttons[7].value-gp.buttons[6].value,down[5],Number(down[13])-Number(down[12])];
     if(tap(1)||tap(15))return stopDirector();
@@ -3552,8 +3802,9 @@ function pollPad(dt) {
     buttons.forEach((b, i) => b.classList.toggle("padfocus", i === focusIndex));
     if (tap(0)) buttons[focusIndex].click();
     else if (tap(1) || tap(9)) {
-      if (["pause", "shop", "cheats"].includes(mode)) resume();
-      else if (["slots", "guide", "sound"].includes(mode)) buttons[buttons.length - 1].click();
+      if(rally){if(mode==="racePause")unpauseRace();else leaveRidge()}
+      else if (["pause", "shop", "cheats"].includes(mode)) resume();
+      else if (["slots", "guide", "sound", "achievements"].includes(mode)) buttons[buttons.length - 1].click();
       else if (mode === "epilogue") credits();
     }
     return;
@@ -3574,6 +3825,7 @@ function pollPad(dt) {
   padRT = gp.buttons[7].value;
   padLT = gp.buttons[6].value;
   padFire = padRT > 0.3 && !ride && !inside && !glide;
+  tankPad = ride===crawler && down[5];
   padTurbo = down[5];
   padUp = clamp(-y + Number(down[0]) - Number(down[1]), -1, 1);
   padBrake = ride !== plane && down[1];
@@ -3809,9 +4061,192 @@ function pool(g, x, y, z, w, l, color, alpha, shade = false) {
   o.rotation.x = -pi / 2;
   return o;
 }
+// H-74 的遊戲砲彈。準星與飛行中每一段位移使用相同的碰撞判斷。
+const tankSight=$("tankSight"), tankCycle=1.45, shotRange=144;
+let tankReady=0, cannonHeld=false, cannonTap=false, tankPad=false;
+const shellRay=new T.Ray(), hatchBox=new T.Box3(), hitVec=V();
+function tankHit(a,d,maxTravel){
+  let range=maxTravel, hit=null;
+  const take=(t,o)=>{if(t>=0&&t<=range){range=t;hit=o}};
+  if(d.y<-.0001)take((.07-a.y)/d.y,'ground');
+  shellRay.set(a,d);
+  for(const b of blocks){
+    const bounds=b.cameraBounds;
+    if(bounds.containsPoint(a)){take(0,'block');break}
+    if(shellRay.intersectBox(bounds,hitVec))take(a.distanceTo(hitVec),'block');
+  }
+  for(const o of people){
+    if(o.dead||dist(o.position,a)>range+1)continue;
+    const c=o.position;
+    hatchBox.min.set(c.x-.44,c.y,c.z-.44);
+    hatchBox.max.set(c.x+.44,c.y+1.91,c.z+.44);
+    if(hatchBox.containsPoint(a))take(0,o);
+    else if(shellRay.intersectBox(hatchBox,hitVec))take(a.distanceTo(hitVec),o);
+  }
+  for(const o of [...cars,...cops]){
+    if(o===crawler||o===plane||dist(o.position,a)>range+3)continue;
+    // 車輛碰撞盒依車身轉向，包含行進中的一般車和警車。
+    const h=-o.rotation.y,u=V(0,1,0);
+    shellRay.origin.copy(a).sub(o.position).applyAxisAngle(u,h);
+    shellRay.direction.copy(d).applyAxisAngle(u,h);
+    hatchBox.min.set(-1.14,0,-2.4);hatchBox.max.set(1.14,1.85,2.4);
+    if(hatchBox.containsPoint(shellRay.origin))take(0,o);
+    else if(shellRay.intersectBox(hatchBox,hitVec))take(shellRay.origin.distanceTo(hitVec),o);
+  }
+  return {range,hit,point:a.clone().addScaledVector(d,range)};
+}
+function barrelLine(){
+  // 先同步整條父子變換，避免在剛上車或移動中讀到上一幀的砲塔位置。
+  crawler.muzzle.updateWorldMatrix(true,false);
+  const m=V().setFromMatrixPosition(crawler.muzzle.matrixWorld);
+  const d=V(0,0,-1).transformDirection(crawler.muzzle.matrixWorld);
+  const a=crawler.turret.localToWorld(V(0,.43,0));
+  return {a,m,d};
+}
+function cannonAim(){
+  tankSight.hidden=ride!==crawler || mode!=='play';
+  if(tankSight.hidden)return;
+  const {a,d}=barrelLine(),aim=tankHit(a,d,shotRange),u=aim.point;
+  cam.updateMatrixWorld(true);u.project(cam);
+  if(!Number.isFinite(u.x)||u.z>1||u.z< -1){tankSight.hidden=true;return}
+  tankSight.style.left=(50+50*clamp(u.x,-.92,.92))+'%';
+  tankSight.style.top=(50-50*clamp(u.y,-.88,.88))+'%';
+  tankSight.style.color=tankReady>0?'#ffc57e':aim.hit&&typeof aim.hit==='object'?'#ff967e':'#8bffea';
+  tankSight.dataset.label=tankReady>0?'裝填 '+tankReady.toFixed(1)+' s':'H-74';
+}
+function flareSprite(g,color){
+  const q=new T.Sprite(new T.SpriteMaterial({map:halo,color,transparent:true,depthWrite:false,blending:T.AdditiveBlending}));
+  g.add(q);return q;
+}
+const shellPool=Array.from({length:2},()=>{
+  const shell=group(scene),flash=flareSprite(scene,0xffbd58),blast=group(scene);
+  oval(shell,'!#fff2ae',0,0,0,.29,.29,.59);
+  const trail=flareSprite(shell,0xff8d32);trail.scale.setScalar(1.9);
+  cyl(shell,'!#ff9e38',0,0,.62,.082,1.2,.082).rotation.x=pi/2;
+  const light=flareSprite(blast,0xffbe5d);
+  const pulse=new T.Mesh(new T.RingGeometry(.89,1,42),new T.MeshBasicMaterial({
+    color:0xffbe64,transparent:true,side:T.DoubleSide,depthWrite:false,blending:T.AdditiveBlending
+  }));
+  pulse.rotation.x=-pi/2;blast.add(pulse);
+  const sparks=Array.from({length:13},(_,i)=>oval(blast,i%2?'!#ff8935':'!#fff6bf',0,0,0,.15,.15,.15));
+  shell.visible=flash.visible=blast.visible=false;
+  return {shell,flash,blast,light,pulse,sparks,dir:V(),age:0,travel:0,burst:0};
+});
+function resetCannon(){
+  tankReady=0;cannonHeld=cannonTap=tankPad=false;tankSight.hidden=true;
+  for(const o of shellPool)o.shell.visible=o.flash.visible=o.blast.visible=false;
+}
+function setCarState(o,condition=100,disabled=0){
+  o.condition=clamp(condition,0,100);
+  o.disabledFor=max(0,disabled);
+  if(o.condition<100&&!o.smoke){
+    o.smoke=group(o,0,1.05,-1.52);
+    for(let j=0;j<5;j++){
+      const puff=new T.Sprite(new T.SpriteMaterial({map:halo,color:0x15111c,transparent:true,depthWrite:false}));
+      o.smoke.add(puff);
+    }
+  }
+  if(o.smoke)o.smoke.visible=o.condition<100;
+  if(o.disabledFor>0){o.impulse=null;if(!o.auto)o.speed=0}
+}
+function carConditionStep(o,dt){
+  if(o.disabledFor>0){
+    o.disabledFor=max(0,o.disabledFor-dt);
+    if(!o.disabledFor)setCarState(o);
+  }
+  if(o.smoke?.visible&&o.visible){
+    const amount=o.disabledFor?1:.55;
+    o.smoke.children.forEach((q,i)=>{
+      const f=(time*.71+i*.2)%1;
+      q.position.set(.26*sin(i+time)*f,f*2.3*amount,f*.63);
+      q.scale.setScalar((1.27+f*2.81)*amount);
+      q.material.opacity=.94*(1-f)*amount;
+    });
+  }
+}
+function tankBurst(s,at,direct){
+  s.shell.visible=false;s.blast.visible=true;s.blast.position.copy(at);s.burst=0;
+  s.pulse.position.y=.14-at.y;
+  const blastCenter=direct==="block"?at.clone().addScaledVector(s.dir,-.018):at;
+  const below=dist(at,p);
+  if(below<35)shake=max(shake,.13*(1-below/35));
+  sfx.playImpact(true);tone(115,.31,.095,"triangle",39);
+  let persons=0,autos=0,disabled=0;
+  function splash(o,y,r){
+    if(o===direct)return 1;
+    const c=o.position.clone();c.y+=y;
+    const dir=c.sub(blastCenter),m=dir.length();
+    if(m>=r)return 0;
+    if(m>.02 && wall(blastCenter,dir.normalize(),m,true)<m-.01)return 0;
+    return 1-m/r;
+  }
+  for(const o of people){
+    if(o.dead)continue;
+    const hit=splash(o,.98,4.65);
+    if(hit>0){
+      fallPedestrian(o,o.position.clone().sub(at).normalize());persons++;
+    }else if(dist(o.position,at)<15)o.flee=5;
+  }
+  for(const o of [...cars,...cops]){
+    if(o===crawler||o===plane||o.disabledFor>0)continue;
+    const hit=splash(o,.87,6.5);if(hit<=0)continue;
+    autos++;
+    if(cops.includes(o)){
+      o.life-=Math.ceil(hit*8);
+      if(o.life<=0){scene.remove(o);cops.splice(cops.indexOf(o),1);disabled++}
+    }else{
+      const left=max(0,(o.condition??100)-Math.ceil(hit*138));
+      setCarState(o,left,left?0:25);
+      if(!left)disabled++;
+    }
+  }
+  if(persons||autos){
+    wanted(min(5,max(2,heat+1)));
+    say([persons?'命中 NPC × '+persons:'',disabled?'車輛停駛 × '+disabled:'',autos>disabled?'車輛受損 × '+(autos-disabled):''].filter(Boolean).join('　｜　'),1.4);
+  }
+}
+function launchShell(){
+  const s=shellPool.find(v=>!v.shell.visible&&!v.blast.visible);
+  if(!s)return;
+  const {a,m,d}=barrelLine(),near=tankHit(a,d,a.distanceTo(m));
+  tankReady=tankCycle;
+  s.age=0;s.travel=near.range;s.dir.copy(d);
+  s.flash.position.copy(near.point);s.flash.visible=true;
+  s.shell.position.copy(m);s.shell.visible=true;s.shell.lookAt(m.clone().sub(d));
+  shake=max(shake,.14);tone(164,.22,.11,'triangle',37);sfx.playImpact(true);
+  if(near.hit)tankBurst(s,near.point,near.hit);
+}
+function cannonStep(dt){
+  tankReady=max(0,tankReady-dt);
+  if(ride===crawler && !tankReady && (cannonTap||cannonHeld||keys.KeyQ||tankPad))launchShell();
+  cannonTap=false;
+  for(const s of shellPool){
+    if(s.flash.visible){
+      s.age+=dt;s.flash.scale.setScalar(3.9+6*s.age);
+      s.flash.material.opacity=max(0,1-s.age*8);s.flash.visible=s.age<.125;
+    }
+    if(s.shell.visible){
+      const seg=tankHit(s.shell.position,s.dir,min(dt*96,shotRange-s.travel));
+      s.shell.position.copy(seg.point);s.travel+=seg.range;
+      if(seg.hit)tankBurst(s,seg.point,seg.hit);
+      else if(s.travel>=shotRange-.001)s.shell.visible=false;
+    }
+    if(!s.blast.visible)continue;
+    const f=s.burst+=dt/.54;
+    if(f>=1){s.blast.visible=false;continue}
+    s.light.scale.setScalar(4+f*10);s.light.material.opacity=(1-f)**2;
+    s.pulse.scale.setScalar(5.4*Math.sqrt(f));s.pulse.material.opacity=max(0,1-1.27*f);
+    s.pulse.visible=s.blast.position.y<3.4;
+    s.sparks.forEach((v,i)=>{
+      const a=i*2.4,rad=f*(2+i%5);
+      v.position.set(rad*cos(a),f*(3+i%7)-6*f*f,rad*sin(a));v.scale.setScalar(.27*(1-f));
+    });
+  }
+}
+
 const streetShades = [];
 for (let o of [...cars, hero]) {
-  let r = o === plane ? 10 : o === hero ? 1.75 : 4.2;
+  let r = o === plane ? 10 : o === crawler ? 5.6 : o === hero ? 1.75 : 4.2;
   let shadow = pool(scene, 0, 0.129, 0, r, r * 1.73, 0x080819, 0.92, true);
   streetShades.push([shadow, o]);
 }
@@ -4456,7 +4891,7 @@ function streetLights(dt) {
   });
 }
 function update(dt) {
-  if (inside) return roomStep(dt);
+  if (inside) {achievementCity();return roomStep(dt);}
   bump = max(0, bump - dt);
   shake *= Math.exp(-11 * dt);
   time += dt;
@@ -4491,7 +4926,9 @@ function update(dt) {
     hero.rotation.y = yaw;
     hero.walk(x || z ? time * 12 : 0);
   }
+  achievementCity();
   traffic(dt);
+  cannonStep(dt);
   stepPeople(dt);
   for (let o of drones) {
     o.position.y = 3.4 + sin(time * 2 + o.position.x) * 0.7;
@@ -4502,13 +4939,14 @@ function update(dt) {
   if (hp <= 0) return death();
   if (stage == 1 && ride && ride !== plane && dist(p, target()) < 11 && p.y < 2) next();
   if (!glide) cameraStep(dt);
+  cannonAim();
   weather(dt);
   navStep(dt);
   if ((saveTimer -= dt) <= 0) {
     saveTimer = 35;
     save();
   }
-  if (!glide && !ride && (pressed || firing || keys.Space || padFire)) fire();
+  if (!glide && !ride && (pressed || firing || padFire)) fire();
   pressed = false;
   ambience();
   streetLights(dt);
@@ -4571,12 +5009,15 @@ function map(el, full) {
       c.font = "bold " + (full ? 13 : (10 * R) / 89) + "px system-ui";
       c.textAlign = full ? "left" : "center";
       c.fillStyle = full ? color : "#12142a";
-      c.fillText(l, full ? 7 : 0, full ? -6 : (3.6 * R) / 89);
+      if(full && l==="坦克車"){c.textAlign="right";c.fillText(l,-10,6)}
+      else c.fillText(l, full ? 7 : 0, full ? -6 : (3.6 * R) / 89);
     }
     c.restore();
   }
+  mark(hillEntry.x,hillEntry.z,"#ff9561",full?"北環山道":"⚑",7);
+  if(crawler!==ride)mark(crawler.position.x,crawler.position.z,"#97f7cb",full?"坦克車":"T",6);
   for (let o of cars)
-    if (o !== ride && !o.auto)
+    if (o !== ride && !o.auto && o!==crawler)
       mark(o.position.x, o.position.z, "#a3dbff", o === plane ? "✈" : "", o === plane ? 6 : 2);
   for (let b of shops)
     mark(
@@ -4681,6 +5122,12 @@ function hud() {
     $("tip").innerText = "降落傘　" + Math.ceil(p.y) + " m　｜　左右轉向　前後調速";
     $("stats").innerText = "安全跳傘　／　自動避障";
   }
+  if(!glide&&!air){
+    if(dist(p,hillEntry)<12)$("tip").innerText=(padLive?"A":"E")+"　進入北環山道　／　8 台 AI 對手";
+    else if(!ride && nearest()===crawler)$("tip").innerText=padLive?"Y 駕駛坦克車　Menu 選單":"F 駕駛坦克車　P 選單";
+    else if(ride===crawler)$("tip").innerText=padLive?"H-74　右桿瞄準　RB 開砲　Y 下車":"H-74　滑鼠瞄準　左鍵／Q 開砲　F 下車";
+  }
+  if(air && (plane.returning||plane.safety))$("nav").innerText=plane.returning?"已接近海界　引導返航":"接近障礙物　請轉向或爬升";
   $("dot").style.display = ride || glide ? "none" : "block";
   $("talk").style.display = msgTime > 0 ? "block" : "none";
   $("hit").style.boxShadow = "inset 0 0 110px rgba(255,0,40," + flash * 2 + ")";
@@ -4688,6 +5135,948 @@ function hud() {
     beacon.visible=ring.visible=false;
   }else map($("radar"), false);
 }
+// 長賽道依公開北環圖的路段關係重新配點，路幅、坡度、彎道半徑均為遊戲調校。
+// 圖資參考與里程說明見原始碼包內 README。沒有使用商業遊戲模型或測繪資料。
+function northCurve(){
+  const layout=[
+    [240,782],[221,775],[215,768],[217,761],[230,746],[232,739],[227,731],
+    [197,708],[184,690],[166,681],[150,685],[143,681],[137,670],
+    [123,663],[111,660],[103,650],[90,648],[82,638],[70,637],[67,630],[61,623],[60,616],[74,592],
+    [93,557],[98,543],[105,532],[118,525],[133,523],[170,530],[194,533],[219,541],[238,542],[270,534],
+    [287,524],[303,516],[318,517],[326,511],[332,499],[330,491],[321,482],
+    [299,467],[283,451],[260,439],[251,427],[235,417],[206,398],[193,384],[165,375],[156,365],[148,351],
+    [141,345],[142,337],[134,330],[135,322],[140,314],[151,312],[175,314],[193,314],
+    [210,320],[224,319],[236,310],[249,311],[261,307],[276,293],[282,284],[279,275],[270,270],
+    [251,267],[244,259],[226,252],[217,241],[201,233],[182,234],[168,230],[149,234],[141,231],[132,223],
+    [115,218],[111,210],[116,205],[134,203],[140,197],[146,185],[169,173],[184,160],[207,149],[217,134],
+    [227,128],[243,125],[258,112],[266,112],[272,121],[274,140],[284,154],[289,171],
+    [299,180],[307,207],[319,228],[326,248],[344,266],[372,284],[387,300],[404,310],[414,327],[427,335],
+    [438,352],[450,360],[465,376],[478,381],[500,383],[513,388],[521,399],[522,414],[528,422],
+    [550,427],[565,436],[574,437],[580,432],[581,419],[588,402],[601,390],[605,377],[612,364],[620,361],
+    [630,367],[635,378],[644,386],[654,387],[661,394],[668,404],[688,412],[697,424],[710,431],
+    [724,432],[731,439],[732,451],[741,461],[748,463],[755,456],[759,447],[770,444],[780,446],
+    [788,456],[792,474],[799,488],[797,500],[800,511],[820,524],[824,535],[829,555],[837,564],
+    [853,570],[859,579],[857,597],[860,610],[853,621],[844,643],[836,651],[821,655],[812,664],[804,679],
+    [793,684],[775,684],[763,690],[754,708],[743,719],[730,720],[710,717],[679,721],
+    [539,736],[460,745],[406,752],[392,759],[383,775],[371,780],[361,789],[359,799],[352,805],
+    [338,805],[324,798],[310,798],[296,793],[274,792],[255,787]
+  ];
+  const pos=layout.map(([x,z])=>V(x-240,0,z-782));
+  const c=new T.CatmullRomCurve3(pos,true,'centripetal');
+  c.arcLengthDivisions=20000;
+  const run=c.getLength(), scale=20832/run;
+  let points=c.getSpacedPoints(690).slice(0,-1);
+  const profile=[[0,307],[.039,267],[.088,196],[.132,245],[.185,247],[.233,142],[.275,205],[.31,169],[.37,76],[.401,26],[.441,44],[.468,59],[.513,103],[.57,178],[.621,223],[.666,310],[.70,293],[.745,253],[.778,200],[.824,258],[.866,235],[.93,296],[.956,269],[.984,287],[1,307]];
+  points.forEach((v,i)=>{
+    const t=i/points.length,j=profile.findIndex(u=>u[0]>t),a=profile[j-1],b=profile[j];
+    const f=(t-a[0])/(b[0]-a[0]);
+    v.multiplyScalar(scale);
+    v.y=a[1]+f*f*(3-2*f)*(b[1]-a[1])+1.5*sin(pi*t*52)+1.8*sin(pi*t*28);
+  });
+  const track=new T.CatmullRomCurve3(points,true,'centripetal');
+  track.arcLengthDivisions=20000;
+  const ratio=20832/track.getLength();
+  for(const v of points)v.multiplyScalar(ratio);
+  track.updateArcLengths();
+  // 依路線找各地標的里程。以實際弧長定位，供地圖與路段提示使用。
+  const labels=[[240,782,'T13'],[184,690,'Hatzenbach'],[67,630,'Hocheichen'],[93,557,'Quiddelbacher Höhe'],[118,525,'Flugplatz'],[270,534,'Schwedenkreuz'],[332,499,'Aremberg'],[251,427,'Fuchsröhre'],[142,337,'Adenauer Forst'],[210,320,'Metzgesfeld'],[282,284,'Kallenhard'],[111,210,'Wehrseifen'],[184,160,'Ex-Mühle'],[266,112,'Bergwerk'],[307,207,'Kesselchen'],[465,376,'Klostertal'],[574,437,'Karussell'],[620,361,'Hohe Acht'],[668,404,'Wippermann'],[724,432,'Eschbach'],[748,463,'Brünnchen'],[800,511,'Pflanzgarten'],[853,621,'Schwalbenschwanz'],[730,720,'Döttinger Höhe'],[406,752,'Antoniusbuche'],[371,780,'Tiergarten'],[338,805,'Hohenrain']];
+  track.names=labels.map(([x,z,label])=>{
+    let v=V((x-240)*scale*ratio,0,(z-782)*scale*ratio);
+    let i=0;for(let j=1;j<points.length;j++)if(dist(points[j],v)<dist(points[i],v))i=j;
+    return {s:i*20832/points.length,label};
+  });
+  return track;
+}
+
+// 西岸外區 / 北環山道。分區載入，進場時暫停海霧市，避免改變主線或存檔。
+const hillEntry=V(-213,0,-64);
+function addWestGate(){
+  const g=group(scene);
+  for(let k of [-1,1]){
+    box(g,0x252c42,-217,3.2,-64+k*6.5,.8,6.4,.8);
+    box(g,cyan,-216.55,3.2,-64+k*6.5,.09,6.4,.14);
+  }
+  const face=basic(paint(1024,128,(c,w,h)=>{
+    c.fillStyle='#142338';c.fillRect(0,0,w,h);c.fillStyle='#79f5dc';c.font='900 italic 77px sans-serif';c.textAlign="center";c.fillText('北環山道   /   NORDRING',512,91);
+  }));
+  box(g,face,-217,6.34,-64,14,1.75,.58).rotation.y=pi/2;
+  for(let i=0;i<3;i++)for(let k of [-1,1])box(g,gold,-211+i*3,.068,-64+1.1*k,.37,.026,2.56).rotation.y=k*.58;
+  batch(g);
+}
+addWestGate();
+let ridge=null, rally=null;
+const courses=[];
+// 遊戲原創車款：能力由實際遊戲物理參數決定。
+const raceCars=[
+  {name:'VORTEX GT',kind:'均衡型',id:97,paint:0xff4822,top:70,acc:16.9,drag:.0030,brake:32,handle:10.4,grip:31,wing:0,scale:[1,1,1],label:'均衡加速與操控'},
+  {name:'PHANTOM R',kind:'極速型',id:88,paint:0x447bff,top:75,acc:18.2,drag:.00265,brake:28,handle:9.1,grip:27.5,wing:-.13,scale:[1.02,.94,1.055],label:'直線速度最高・過彎較重'},
+  {name:'APEX RS',kind:'操控型',id:46,paint:0xe9e9dd,top:67,acc:18.1,drag:.00335,brake:39,handle:13.3,grip:36,wing:.17,scale:[1.04,.98,.965],label:'煞車與轉向最強'},
+  {name:'ION X',kind:'氮氣型',id:9,paint:0x943af4,top:70,acc:17.2,drag:.0030,brake:32,handle:10.1,grip:30,wing:.11,scale:[1.015,.95,1.025],boost:14,boostTop:83,label:'專屬氮氣加速・每圈 14 秒'}
+].map(c=>({...c,maxSpeed:Math.round(c.top*3.6)}));
+let raceChoice=0;
+try{const saved=Number(localStorage.getItem('974-race-car'));if(Number.isInteger(saved)&&saved>=0&&saved<raceCars.length)raceChoice=saved}catch{}
+
+function createCircuit(long=false){
+  // 里程採三維弧長取樣，中心線、路肩、車輛與地圖共用這一組資料。
+  const way=[
+    [0,24,0],[0,24,-103],[-18,30,-179],[-103,41,-237],[-145,46,-302],[-121,52,-361],[-29,61,-426],[8,66,-492],[-15,73,-575],[-106,85,-665],[-109,91,-743],[-52,100,-805],[26,106,-801],[78,113,-714],[135,122,-682],[189,128,-720],[216,134,-833],[295,141,-908],[418,147,-928],[533,144,-863],[576,139,-751],[617,133,-697],[688,128,-710],[724,122,-791],[792,115,-815],[864,105,-761],[902,93,-598],[961,83,-490],[970,77,-405],[904,73,-361],[856,68,-397],[819,61,-516],[748,55,-562],[670,49,-525],[627,43,-433],[659,37,-358],[776,32,-278],[796,27,-203],[751,21,-147],[644,17,-144],[575,14,-92],[532,12,43],[474,11,119],[374,15,114],[302,16,49],[213,17,37],[158,18,89],[148,19,193],[94,20,239],[24,21,217],[-2,23,143],[0,24,64]
+  ];
+  const curve=long?northCurve():new T.CatmullRomCurve3(way.map(a=>V(...a)),true,'centripetal');
+  if(!long)curve.arcLengthDivisions=6000;
+  const length=curve.getLength(), N=Math.ceil(length/(long?3.65:2.6)), ds=length/N;
+  const wrap=s=>(s%length+length)%length, at=i=>nodes[(i%N+N)%N];
+  const nodes=curve.getSpacedPoints(N).slice(0,N).map(pos=>({pos}));
+  const bounds=new T.Box3().setFromPoints(nodes.map(n=>n.pos)),size=bounds.getSize(V()),center=bounds.getCenter(V());
+  for(let i=0;i<N;i++){
+    const n=nodes[i], t=at(i+1).pos.clone().sub(at(i-1).pos).normalize();
+    n.yaw=Math.atan2(-t.x,-t.z);n.slope=Math.asin(t.y);n.dir=t;
+  }
+  for(let i=0;i<N;i++){
+    let n=nodes[i];
+    n.k=turn(at(i+3).yaw-at(i-3).yaw)/(6*ds);
+    n.bank=clamp(n.k*3.1,-.095,.095);
+    if(long){
+      let range=abs(i*ds-curve.names[16].s);
+      n.bank+=.167*clamp(1-range/104,0,1);
+    }
+    n.right=V(cos(n.yaw),n.bank,-sin(n.yaw));
+  }
+  function sample(s){
+    let t=wrap(s)/ds,i=Math.floor(t),a=at(i),b=at(i+1),f=t-i;
+    return {pos:a.pos.clone().lerp(b.pos,f),right:a.right.clone().lerp(b.right,f),
+      yaw:a.yaw+turn(b.yaw-a.yaw)*f,k:a.k+(b.k-a.k)*f,
+      slope:a.slope+(b.slope-a.slope)*f,bank:a.bank+(b.bank-a.bank)*f};
+  }
+  const point=(n,x=0,h=0)=>n.pos.clone().addScaledVector(n.right,x).add(V(0,h,0));
+  let seed=9741;
+  function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
+  const world=new T.Scene(), scenery=group(world);
+  world.fog=new T.FogExp2(0xffc89f,.00288);
+  let light=new T.DirectionalLight(0xffdfb5,1.82);
+  light.position.set(-80,64,-72);light.castShadow=!lite;
+  light.shadow.mapSize.set(2048,2048);
+  Object.assign(light.shadow.camera,{left:-53,right:53,top:53,bottom:-53,near:1,far:270});
+  light.shadow.camera.updateProjectionMatrix();light.shadow.bias=-.00023;light.shadow.normalBias=.04;
+  world.add(light,light.target,new T.HemisphereLight(0xfff6f5,0xb1a8b1,1.3));
+  const skyDome=new T.Mesh(new T.SphereGeometry(1050,40,24),new T.ShaderMaterial({
+    side:T.BackSide,depthWrite:false,
+    vertexShader:'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader:`varying vec3 d;
+    float hash(vec2 p){return fract(sin(dot(p,vec2(15.16,81.32)))*49713.73);}
+    float noise(vec2 p){vec2 i=floor(p);vec2 a=fract(p);a=a*a*(3.-2.*a);return mix(mix(hash(i),hash(i+vec2(1.,0.)),a.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),a.x),a.y);}
+    void main(){
+      vec3 v=normalize(d);float h=max(0.,v.y),s=distance(v,normalize(vec3(-.258,.167,-1.)));
+      vec3 col=mix(vec3(1.,.778,.579),vec3(.87,.52,.57),smoothstep(.0,.26,h));
+      col=mix(col,vec3(.145,.25,.49),smoothstep(.14,.71,h));
+      vec2 p=v.xz/(h+.068)*vec2(1.8,5.7);
+      float q=noise(p)*.51+.28*noise(p*2.24)+.14*noise(4.6*p)+.07*noise(p*8.6);
+      col=mix(col,vec3(1.,.789,.701),smoothstep(.48,.775,q)*.8*smoothstep(.01,.125,h));
+      col+=vec3(.54,.34,.117)*exp(-s*5.)+vec3(.6,.7,.54)*(1.-smoothstep(.045,.046,s));
+      gl_FragColor=vec4(col,1.);
+    }`}));
+  world.add(skyDome);
+  function surface(pos,ix,material,uv,col){
+    let geo=new T.BufferGeometry();
+    geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    if(uv)geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    if(col)geo.setAttribute('color',new T.Float32BufferAttribute(col,3));
+    geo.setIndex(ix);geo.computeVertexNormals();
+    let m=new T.Mesh(geo,material);m.receiveShadow=true;world.add(m);return m;
+  }
+  function roadStrip(a,b,h,j,material,rep=1){
+    let pos=[],uv=[],ix=[];
+    for(let i=0;i<=N;i++){
+      let n=at(i);
+      for(const v of [point(n,a,h),point(n,b,j)])pos.push(v.x,v.y,v.z);
+      uv.push(0,i/N*rep,1,i/N*rep);
+      if(i){let u=i*2;ix.push(u-2,u-1,u,u,u-1,u+1)}
+    }
+    return surface(pos,ix,material,uv);
+  }
+  // 聚合路面顆粒與橡膠痕跡
+  function texture(w,h,draw){
+    let map=paint(w,h,draw);map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=8;return map;
+  }
+  const tarmac=texture(1024,1024,(c,w,h)=>{
+    let im=c.createImageData(w,h);
+    for(let i=0;i<w*h;i++){
+      let x=i%w,y=Math.floor(i/w),r=(random()+random()-1)*43;
+      let f=75+r+4*sin(x*.036)+2*sin(x*.45)-12*Math.exp(-(((x-530)/255)**2));
+      im.data.set([f,f+1,f+6,255],i*4);
+    }
+    c.putImageData(im,0,0);
+    for(let i=0;i<180;i++){
+      c.fillStyle='rgba(22,20,22,.036)';c.fillRect(174+random()*676,0,random()*10,1024);
+    }
+    for(let x of [158,308,711,860]){
+      let grad=c.createLinearGradient(x-55,0,x+55,0);
+      grad.addColorStop(0,'#07091a00');grad.addColorStop(.5,'#08091438');grad.addColorStop(1,'#08091a00');
+      c.fillStyle=grad;c.fillRect(x-55,0,110,h);
+    }
+  });
+  roadStrip(-7,7,0,0,new T.MeshStandardMaterial({map:tarmac,roughness:.85}),Math.round(length/19));
+  const rumble=texture(64,256,(c,w,h)=>{
+    c.fillStyle='#e8e3d6';c.fillRect(0,0,w,h);c.fillStyle='#c5282e';c.fillRect(0,0,w,h/2);
+    for(let i=0;i<256;i+=16){c.fillStyle='#0003';c.fillRect(0,i,w,2);c.fillStyle='#fffa';c.fillRect(0,i+2,w,1)}
+  });
+  const curb=new T.MeshStandardMaterial({map:rumble,side:T.DoubleSide}), white=mat(0xf2ebd8),
+    grassMat=new T.MeshStandardMaterial({color:0x66783d,side:T.DoubleSide,roughness:.95}),
+    guard=new T.MeshStandardMaterial({color:0x969eac,metalness:.22,roughness:.53,side:T.DoubleSide});
+  for(let s of [-1,1]){
+    const stripe=(a,b,h,j,m,r)=>s<0?roadStrip(-b,-a,j,h,m,r):roadStrip(a,b,h,j,m,r);
+    stripe(6.61,6.79,.017,.017,white);
+    stripe(6.98,7.77,.008,.093,curb,Math.round(length/5.3));
+    stripe(7.76,8.1,.091,.042,grassMat);
+    stripe(8.09,10.15,.04,.01,grassMat);
+    stripe(10.12,long?19.5:14.6,.006,long?-6.4:-2,grassMat);
+    for(let y of [.26,.6])stripe(9.71,9.66,y,y+.28,guard);
+    stripe(9.66,9.92,.88,.91,guard);
+  }
+  // Terrain grid: fit mountain contours to the actual road surface, blend to natural ridges.
+  const grid=long?12:6, cols=Math.ceil((size.x+680)/grid), rows=Math.ceil((size.z+680)/grid),
+    minX=bounds.min.x-340,minZ=bounds.min.z-340, reach=long?17:23;
+  const closest=new Int32Array(cols*rows).fill(-1), dist2=new Float32Array(cols*rows).fill(1e9);
+  for(let i=0;i<N;i++){
+    let n=nodes[i].pos,cx=Math.round((n.x-minX)/grid),cz=Math.round((n.z-minZ)/grid);
+    for(let y=cz-reach;y<=cz+reach;y++)for(let x=cx-reach;x<=cx+reach;x++){
+      let idx=y*cols+x,r=(minX+x*grid-n.x)**2+(minZ+y*grid-n.z)**2;
+      if(r<dist2[idx]){dist2[idx]=r;closest[idx]=i}
+    }
+  }
+  function land(x,z,k,d){
+    let h=(long?217+51*sin(x*.005+z*.007)+40*cos(z*.005):51-.091*z)+31*sin(x*.023+z*.01)+18*cos(z*.029-x*.012)+7*sin(x*.064-z*.038)+3*sin(z*.107+x*.09);
+    if(k<0)return h;
+    let n=at(k),dx=x-n.pos.x,dz=z-n.pos.z;
+    let y=n.pos.y+(dx*n.right.x+dz*n.right.z)*n.bank+(dx*n.dir.x+dz*n.dir.z)*n.dir.y;
+    if(long){
+      const t=clamp((d-21)/169,0,1);
+      return y-3.43+min(3.43,max(0,(d-15)*.34))+t*t*(3-2*t)*(h-y);
+    }
+    let t=clamp((d-13)/122,0,1);
+    return y-1.45+min(1.45,max(0,(d-9)*.23))+t*t*(3-2*t)*(h-y);
+  }
+  const hills=[];
+  {
+    const mountainBrush=texture(256,256,(c,w,h)=>{
+      c.fillStyle='#e4e5d5';c.fillRect(0,0,w,h);
+      for(let j=0;j<34000;j++){
+        let x=random()*256,y=random()*256;
+        c.fillStyle=j%2?'#ffffff65':'#47523344';
+        c.fillRect(x,y,random()*4,random()*2);
+      }
+    });
+    const material=new T.MeshStandardMaterial({vertexColors:true,roughness:1,map:mountainBrush});
+    // 分塊地形及共享邊界，遠處不提交繪製。
+    const chunk=long?24:45;
+    for(let v=0;v<rows-1;v+=chunk)for(let u=0;u<cols-1;u+=chunk){
+      let pos=[],ix=[],col=[],uv=[],span=min(chunk+1,cols-u);
+      for(let j=v;j<=min(v+chunk,rows-1);j++)for(let i=u;i<u+span;i++){
+        const idx=i+j*cols,x=minX+i*grid,z=minZ+j*grid,d=Math.sqrt(dist2[idx]),
+          y=land(x,z,closest[idx],d),k=pos.length/3;
+        pos.push(x,y,z);uv.push(x/23,z/23);
+        let shade=.917+.057*cos(x*6.6+z*3.2)+.1*sin(z*.08+x*.05);
+        col.push(.293*shade,.373*shade,.197*shade);
+        if(j>v&&i>u)ix.push(k-span-1,k-1,k,k-span-1,k,k-span);
+      }
+      let mesh=surface(pos,ix,material,uv,col);
+      mesh.geometry.computeBoundingSphere();
+      hills.push({mesh,q:mesh.geometry.boundingSphere.center});
+    }
+  }
+  // 分片的雙面樹冠，遠景隨視距裁切。
+  const pineMap=paint(256,512,(c,w,h)=>{
+    c.fillStyle='#2e2823';c.fillRect(123,40,10,472);
+    for(let i=0;i<245;i++){
+      let y=458-i*1.78,x=128,sz=(.3+.7*random())*(.26*y+3),s=i%2?1:-1;
+      c.strokeStyle=['#152f29','#263e2e','#2c4736','#314431','#3e5333'][i%5];
+      c.lineWidth=3;
+      c.beginPath();c.moveTo(x,y);c.lineTo(x+s*sz,y+sz*.24);
+      for(let j=0;j<sz;j+=2){
+        let l=(sz-j)*(.16+random()*.3)+2;c.moveTo(x+s*j,y+j*.24);c.lineTo(x+s*(j+l*.72),y+j*.24-l*.77);
+        c.moveTo(x+s*j,y+j*.24);c.lineTo(x+s*(j+l*.6),y+j*.24+l*.49);
+      }
+      c.stroke();
+    }
+  });
+  let pineMat=new T.MeshBasicMaterial({map:pineMap,alphaTest:.47,side:T.DoubleSide});
+  const forest=new Map();
+  for(let j=1;j<rows-1;j++)for(let i=1;i<cols-1;i++){
+    const k=i+j*cols,d=Math.sqrt(dist2[k]);
+    if(d<(long?18:15)||d>200||random()>(long?(d<90?.89:.54):(d<46?.53:.24)))continue;
+    let x=minX+i*grid+random()*5-2.5,z=minZ+j*grid+random()*5-2.5;
+    if(x*x+z*z<85*85)continue;
+    let y=land(x,z,closest[k],d)-(long?4:2),size=(long?13:8)+random()*15;
+    const key=(i>>4)+':'+(j>>4);
+    if(!forest.has(key))forest.set(key,[]);
+    const arr=forest.get(key);
+    let a=random()*pi;
+    for(let r of [a,a+pi/2]){
+      arr.push(new T.Matrix4().compose(V(x,y+size*.5,z),new T.Quaternion().setFromAxisAngle(V(0,1,0),r),V(size*.54,size,1)));
+    }
+  }
+  const groves=[];
+  for(let group of forest.values()){
+    let inst=new T.InstancedMesh(quad,pineMat,group.length);
+    group.forEach((m,i)=>inst.setMatrixAt(i,m));inst.frustumCulled=false;
+    world.add(inst);groves.push({inst,q:V().setFromMatrixPosition(group[0])});
+  }
+  function place(s,x,h=0){
+    let n=sample(s),q=point(n,x,h),obj=group(scenery);
+    obj.position.copy(q);obj.rotation.set(n.slope,n.yaw,n.bank,'YXZ');return obj;
+  }
+  const led=0xe7e3d7,metal=0x3d4857,orange=0xff692f,black=0x191e2b;
+  const signMat=(label,bg,ink,size=75)=> basic(paint(1024,128,(c,w,h)=>{
+    c.fillStyle=bg;c.fillRect(0,0,w,h);c.fillStyle=ink;c.font='italic 1000 '+size+'px Arial';c.textAlign="center";c.fillText(label,512,92,965);
+  }));
+  const banner=signMat('NORDRING    /    97.4','#101a28','#f8f1e2',93),
+    redBand=signMat('HAIWU   MOTOR   CLUB','#da4126','#fff9ed',74);
+  let lastSign=-100;
+  for(let s=0;s<length;s+=long?8:4){
+    for(let side of [-1,1]){
+      let a=place(s,side*9.97);
+      box(a,metal,0,.48,0,.17,1.12,.16);
+      if(s%24===0){
+        box(a,led,0,1.03,0,.18,.61,.15);box(a,orange,0,1.17,.09,.17,.14,.035);
+      }
+      if(s%160<48 && s%8===0 && s>60){
+        let n=place(s,10.18*side);
+        box(n,s%320<160?redBand:banner,0,1.48,0,7.95,.99,.08).rotation.y=-side*pi/2;
+      }
+      if(s%12===0&&s<80){
+        let n=place(s,side*10.2);cyl(n,metal,0,3,0,.08,6,.08);
+        box(n,side===1?orange:0x117d80,.47*side,4.4,0,.95,3.1,.045);
+        for(let y of [3.35,3.63])box(n,led,.47*side,y,.028,.93,.093,.025).rotation.z=.19;
+      }
+    }
+    if(abs(sample(s+32).k)>.010 && s-lastSign>73){
+      lastSign=s;
+      let side=sample(s+32).k>0?1:-1;
+      for(let j=0;j<5;j++){
+        let n=place(s+15+j*8,side*10.2);n.rotateY(-side*.64);
+        box(n,black,0,1.59,0,1.65,1.34,.09);
+        for(let k of [-1,1])box(n,0xffc449,0,1.59+k*.25,.064,.97,.27,.054).rotation.z=side*k*.61;
+      }
+    }
+  }
+  if(long){
+    for(let k=1;k<=20;k++){
+      const a=place(k*1000,10.3);
+      const plaque=basic(paint(256,256,(c,w,h)=>{
+        c.fillStyle='#101e32';c.fillRect(0,0,w,h);c.textAlign='center';
+        c.fillStyle='#ffbc75';c.font='bold 45px Arial';c.fillText('km',128,58);
+        c.fillStyle='#fff7e8';c.font='italic 900 145px Arial';c.fillText(String(k),128,201);
+      }));
+      box(a,metal,0,1.9,0,.1,3.8,.1);box(a,plaque,0,2.86,.1,1.72,1.72,.12).rotation.y=-.41;
+    }
+  }
+  for(let s of [0,length*.39,length*.73]){
+    let gantry=place(s,0);
+    for(let side of [-1,1]){
+      box(gantry,metal,9.24*side,3.7,0,.5,7.5,.59);
+      box(gantry,orange,9.24*side,1.44,0,.61,2.87,.68);
+    }
+    box(gantry,black,0,6.67,0,19.23,2.13,.68);
+    box(gantry,s===0?banner:redBand,0,6.68,.36,16.3,2.04,.06);
+    box(gantry,orange,0,5.61,.3,19,.08,.2);
+  }
+  for(let i=0;i<32;i++)for(let j=0;j<2;j++)
+    box(place(0,0), (i+j)%2?led:black,-6.8+i*.439,.018,j*.434,.44,.021,.436);
+  for(let i=0;i<=8;i++){
+    let a=place(-6-i*6.6,i%2?2.6:-2.6);
+    box(a,led,0,.024,-2.52,2.9,.017,.13);
+    for(let side of [-1,1])box(a,led,side*1.4,.024,-1.92,.12,.017,1.25);
+  }
+  for(let i=0;i<9;i++){
+    const g=place(-66+i*9,16.8);
+    box(g,0x272d3a,0,2.36,0,9,5,8.98);
+    box(g,0x6a777f,0,4.85,0,10.5,.35,9);
+    box(g,0x2f4a59,-4.55,3.73,0,.19,1.26,8.9);
+    box(g,0xf15838,-4.6,2.84,0,.32,.23,8.98);
+    for(let j of [-4,0,4])box(g,0x9a9da2,-4.63,1.45,j,.42,3,.28);
+  }
+  batch(scenery);
+  const sunset=duskMap(false),vehicles=Array.from({length:9},(_,i)=>makeGT(world,i,sunset));
+  return {world,light,skyDome,sample,point,vehicles,playerModels:[vehicles[0]],sunset,length,nodes,groves,wrap,center,size,hills,long,names:curve.names};
+}
+// 原創雙門 GT 賽車，以多段截面塑造輪拱及車身曲面。
+function makeGT(world,i,sunset,spec=null){
+  const paints=[0xff4822,0x17b99a,0x385caf,0xffb922,0x913f8d,0xe5e5e2,0xd01c3e,0x45a3b5,0x4c556a];
+  let id=spec?.id??(i?[12,33,15,64,25,58,72,86][i-1]:97),wing=spec?.wing||0;
+  const car=group(world),shell=group(car),bodyPaint=new T.MeshPhysicalMaterial({color:spec?.paint??paints[i],roughness:.28,metalness:.24,clearcoat:1,clearcoatRoughness:.12,envMap:sunset,envMapIntensity:.39}),
+    glassM=new T.MeshStandardMaterial({color:0x1a293b,roughness:.15,metalness:.49,side:T.DoubleSide,envMap:sunset,envMapIntensity:.95}),
+    carbon=0x12141b,silver=0xa1a3a7,ivory=0xfaf6e5,
+    lamp=new T.MeshBasicMaterial({color:0xff3024});
+  function loft(rows,material){
+    let v=[],ix=[],n=0;
+    rows.forEach(([z,w,h,low,shoulder],i)=>{
+      const verts=[[-.91,low],[-1,low+.11],[-1,shoulder],[-.94,h-.048],[-.81,h],[-.5,h+.022],[0,h+.026],[.5,h+.022],[.81,h],[.94,h-.048],[1,shoulder],[1,low+.11],[.91,low]];
+      n=verts.length;
+      verts.forEach(([x,y],j)=>{
+        v.push(x*w,y,z);
+        if(i){
+          let a=(i-1)*n+j,b=(i-1)*n+(j+1)%n;
+          ix.push(a,a+n,b,b,a+n,b+n);
+        }
+      });
+    });
+    for(let k=0;k<2;k++){
+      let start=k?(rows.length-1)*n:0;
+      for(let j=1;j<n-1;j++)ix.push(start,start+(k?j+1:j),start+(k?j:j+1));
+    }
+    let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(v,3));
+    geo.setIndex(ix);geo.computeVertexNormals();
+    piece(shell,geo,material,0,0,0,1,1,1);
+  }
+  loft([[-2.37,.87,.49,.19,.36],[-2.18,1.00,.64,.15,.51],[-1.71,1.06,.832,.14,.61],[-1.28,1.04,.85,.16,.66],[-.79,.982,.795,.16,.67],[.13,.96,.76,.16,.659],[.93,1.038,.864,.15,.68],[1.45,1.095,.917,.16,.77],[1.87,1.065,.88,.17,.754],[2.24,1.018,.816,.19,.69],[2.34,.966,.777,.26,.66]],bodyPaint);
+  loft([[-1.3,.833,.859,.69,.79],[-.52,.77,1.292,.657,.97],[-.25,.739,1.37,.66,1.104],[.42,.744,1.368,.66,1.087],[.79,.776,1.31,.66,.995],[1.58,.897,.903,.69,.80]],glassM);
+  box(shell,bodyPaint,0,1.388,.125,1.29,.041,.991);
+  for(let x of [-.153,.153]){
+    box(shell,carbon,x,1.414,.125,.225,.012,.994);
+    box(shell,carbon,x,.898,1.923,.226,.012,.682).rotation.x=.165;
+    box(shell,carbon,x,.745,-1.933,.22,.009,.63).rotation.x=-.363;
+  }
+  box(shell,carbon,0,.214,-2.35,2.04,.08,.225);
+  box(shell,carbon,0,.365,-2.364,1.23,.218,.055);
+  box(shell,carbon,0,.336,2.3,1.96,.269,.18);
+  box(shell,carbon,0,.644,2.324,1.92,.19,.05);
+  box(shell,lamp,0,.692,2.364,1.86,.025,.02);
+  box(shell,lamp,0,1.344,.683,.55,.031,.08);
+  const number=basic(paint(256,96,(c,w,h)=>{
+    c.fillStyle='#0d1524';c.fillRect(0,0,w,h);c.fillStyle='#fff4cf';c.font='italic 900 72px Arial';c.textAlign='center';c.fillText('FM '+id,128,74,224)
+  }));
+  box(shell,number,0,.491,2.409,.535,.18,.022);
+  box(shell,carbon,0,1.185+wing,2.105,2.235,.071,.341).rotation.x=-.085;
+  box(shell,ivory,0,1.227+wing,2.26,2.15,.02,.028);
+  for(let j=-3;j<=3;j++)box(shell,carbon,.15*j,.224,2.337,.035,.199,.26);
+  for(let s of [-1,1]){
+    box(shell,carbon,s*.55,1+wing*.5,2.08,.048,.355+wing,.148).rotation.x=.36;
+    box(shell,carbon,s*1.1,1.183+wing,2.09,.044,.207,.496);
+    box(shell,bodyPaint,s*.835,1.076,1.198,.133,.073,.963).rotation.x=.494;
+    box(shell,bodyPaint,s*.823,1.064,-.921,.083,.082,.988).rotation.x=-.575;
+    box(shell,carbon,s*.79,1.036,.09,.118,.629,.084);
+    box(shell,carbon,s*1.013,.16,0,.146,.169,2.42);
+    box(shell,bodyPaint,s*1.077,.95,-.579,.229,.127,.199);
+    box(shell,number,s*.998,.529,0,.022,.36,.741);
+    box(shell,"!#fff6cf",s*.716,.525,-2.28,.452,.09,.08);
+    for(let k=0;k<3;k++)box(shell,lamp,s*(.54+.126*k),.624,2.367,.098,.082,.041).rotation.z=-.3;
+    for(let m of [0,1]){
+      const x=s*(.68+m*.164);
+      cyl(shell,silver,x,.336,2.4,.143,.16,.143).rotation.x=pi/2;
+      cyl(shell,carbon,x,.337,2.486,.102,.018,.102).rotation.x=pi/2;
+    }
+    for(let z of [-1.505,1.457]){
+      for(let [x,d,w,m] of [[.949,.808,.32,carbon],[1.108,.566,.022,silver],[1.124,.515,.025,carbon],[1.147,.14,.021,silver]])
+        cyl(shell,m,s*x,.398,z,d,w,d).rotation.z=pi/2;
+      for(let j=0;j<5;j++)box(shell,silver,1.141*s,.398,z,.022,.536,.033).rotation.x=pi*j/5;
+      for(let j=0;j<12;j++){
+        let a=pi*(j+.5)/12;
+        box(shell,bodyPaint,1.066*s,.398+.45*sin(a),z+.45*cos(a),.108,.055,.129).rotation.x=-a;
+      }
+    }
+  }
+  if(spec){
+    if(spec.id===88)box(shell,0x152542,0,.54,-2.37,1.72,.035,.15);
+    if(spec.id===46){for(let k of [-1,1])box(shell,0xff3828,k*.91,.43,-2.32,.2,.04,.2)}
+    if(spec.boost){box(shell,'!#72ddff',0,.766,2.35,.64,.049,.035);for(let k of [-1,1])box(shell,'!#70baff',k*1.02,.22,0,.034,.04,1.48)}
+  }
+  batch(shell);
+  if(spec)shell.scale.set(...spec.scale);
+  pool(car,0,.032,0,4.42,7.93,0x07071a,.97,true);
+  const shine=pool(car,0,.035,2.45,3.71,1.64,0xff3016,.13);
+  car.braking=b=>{lamp.color.setHex(b?0xffb098:0xff2820);shine.material.opacity=b?.51:.085};
+  if(spec?.boost){
+    const glow=group(car);
+    for(const x of [-.76,.76]){
+      const flame=piece(glow,new T.ConeGeometry(.12,.92,12),new T.MeshBasicMaterial({color:0x6ceaff,transparent:true,opacity:.87}),x,.336,2.91,1,1,1);
+      flame.rotation.x=pi/2;
+    }
+    pool(glow,0,.042,2.98,3.5,3.4,0x309bff,.53);
+    glow.visible=false;car.boostFX=glow;
+  }
+  return car;
+}
+const raceNames=['玩家','MIRA','KAI','RIN','AXEL','NOA','SORA','YU','LUX'];
+const raceHud=$('raceHUD'),raceMap=$('raceMap'),racePause=$('racePause');
+function prettyTime(t){
+  if(!Number.isFinite(t))return '—';
+  const total=Math.floor(t*1000);
+  return String(Math.floor(total/60000)).padStart(2,'0')+':'+String(Math.floor(total/1000)%60).padStart(2,'0')+'.'+String(total%1000).padStart(3,'0');
+}
+function bestTime(t){
+  try{
+    const name=ridge.long?'974-green-v1':'974-nord-v1',saved=Number(localStorage.getItem(name))||Infinity;
+    if(t<saved)localStorage.setItem(name,String(t));
+    return min(t||Infinity,saved);
+  }catch{return t||Infinity}
+}
+function openRidge(preferLong=false){
+  if(rally)return;
+  let origin=mode==='intro'?'intro':'play';
+  if(origin==='play'&&(inside||glide||ride===plane)){
+    resume();say('請先離開室內或飛機，再進入北環山道');return;
+  }
+  if(origin==='play'&&hp>0)save();
+  soundInit();
+  if(!ridge||preferLong)ridge=courses[1]??=createCircuit(true);
+  ridge.light.castShadow=!lite;
+  rally={origin,eye:cam.position.clone(),rot:cam.quaternion.clone(),fov:cam.fov,view:0,field:[],phase:'preview',laps:1};
+  $("hud").style.display="none";
+  document.body.classList.add('onCircuit');
+  prepGrid(9);
+  previewRace();
+}
+function prepGrid(count){
+  const previous=ridge.vehicles[0];
+  previous.visible=false;
+  if(previous.boostFX)previous.boostFX.visible=false;
+  const selected=ridge.playerModels[raceChoice]??=makeGT(ridge.world,0,ridge.sunset,raceCars[raceChoice]);
+  ridge.vehicles[0]=selected;
+  rally.field=[];
+  ridge.vehicles.forEach((g,i)=>{
+    g.visible=i<count;
+    if(!g.visible)return;
+    // 九車交錯發車，成績由綠燈起算。
+    let grid=count===1?0:i?i-1:8;
+    let d=count===1?0:grid%2?2.6:-2.6;
+    let o={g,i,s:-6-6.6*grid,d,v:0,dx:0,steer:0,lap:1,split:0,times:[],finish:null,pace:[1,1.035,1.021,1.008,.997,.985,.976,.967,.958][i],passLine:null,passFor:0,brake:false};
+    if(!i){o.spec=raceCars[raceChoice];o.nitro=o.spec.boost||0;o.boostActive=false}
+    rally.field.push(o);positionGT(o);
+  });
+}
+function switchCircuit(){
+  const i=ridge.long?0:1;
+  ridge=courses[i]??=createCircuit(!!i);
+  ridge.light.castShadow=!lite;
+  prepGrid(9);previewRace();
+}
+function carStatsMarkup(c){
+  const stats=[['最高速度',c.maxSpeed+' km/h',c.top/83*100],['加速',Math.round(c.acc/19*100),c.acc/19*100],['煞車',Math.round(c.brake/39*100),c.brake/39*100],['操控',Math.round(c.handle/13.3*100),c.handle/13.3*100]];
+  return '<div class="gtInfo"><strong>'+c.name+'</strong><span>'+c.kind+' · '+c.label+'</span></div><div class="gtStats">'+
+    stats.map(([label,value,pct])=>'<div><span>'+label+' <b>'+value+'</b></span><i><em style="width:'+pct.toFixed(1)+'%"></em></i></div>').join('')+
+    '</div>'+(c.boost?'<div class="gtNitro">氮氣加速 · Shift / RB · 極速 '+Math.round(c.boostTop*3.6)+' km/h</div>':'');
+}
+function garageMarkup(){
+  return '<div class="gtGarage"><div class="gtTitle">選擇賽車 <span>← / →</span></div><div class="gtChoices">'+raceCars.map((c,i)=>
+      '<button type="button" id="gtPick'+i+'" aria-pressed="'+(raceChoice===i)+'" style="--paint:#'+c.paint.toString(16).padStart(6,'0')+'"><i></i>'+c.name+(c.boost?' <span>⚡</span>':'')+'</button>').join('')+
+      '</div><div id="gtStats">'+carStatsMarkup(raceCars[raceChoice])+'</div></div>';
+}
+function chooseRaceCar(i){
+  if(!rally||mode!=='pit'||i<0||i>=raceCars.length)return;
+  if(i!==raceChoice){raceChoice=i;try{localStorage.setItem('974-race-car',String(i))}catch{};prepGrid(9)}
+  raceCars.forEach((_,j)=>$('gtPick'+j).setAttribute('aria-pressed',String(i===j)));
+  $('gtStats').innerHTML=carStatsMarkup(raceCars[i]);still=false;
+}
+function previewRace(){
+  const r=rally;
+  mode='pit'; r.phase='preview';r.elapsed=0;still=false;
+  raceHud.hidden=true;
+  const h=ridge.nodes.map(a=>a.pos.y);
+  panel('<h2>'+(ridge.long?'紐柏林北環':'北環山道')+'</h2>',
+    '<div class="raceBrief"><canvas width="400" height="400" id="raceSketch"></canvas><div><strong>'+(ridge.long?'NORDSCHLEIFE':'NORDRING')+'</strong><br>'+(ridge.long?'北環長距離賽・遊戲改編':'海霧市山區・原創短賽')+'<br>'+ (ridge.length/1000).toFixed(ridge.long?3:2)+' 公里　高低差 '+Math.round(max(...h)-min(...h))+' 公尺<br>最佳單圈　'+prettyTime(bestTime())+'</div></div>'+
+    garageMarkup()+
+    '<p class="gtControls">第 9 位發車 · 8 台高難度 AI 對手<br>W 加速　S／空白鍵煞車　A D 控制路線</p>', 
+    [['單圈賽',()=>green(1)],['雙圈賽',()=>green(2)],['單人計時',()=>green(1,true)],[ridge.long?'B　短賽道 4.93 km':'B　紐柏林北環 20.832 km',switchCircuit],[r.origin==='intro'?'返回主選單':'返回海霧市',leaveRidge]]);
+  raceCars.forEach((_,i)=>$('gtPick'+i).onclick=()=>chooseRaceCar(i));
+  chartRace($('raceSketch'),false);
+  const n=ridge.sample(-66.5);
+  cam.position.copy(ridge.point(n,-7.42,1.54));cam.lookAt(ridge.point(ridge.sample(-54),-4.16,1.06));cam.fov=49;cam.updateProjectionMatrix();
+}
+function green(laps,solo=false){
+  const r=rally;prepGrid(solo?1:9);
+  $('raceCourse').textContent=ridge.long?'紐柏林北環':'北環山道';
+  Object.assign(r,{phase:'count',elapsed:0,achievementStarted:false,achievementBoost:0,solo,laps,count:3.2,beep:4,shake:0,hold:0,splitText:'',best:bestTime(),total:ridge.length*laps});
+  unpauseRace();r.view=0;setRaceCam(.01);drawRace();
+}
+function unpauseRace(){
+  mode='race';last=performance.now();keys={};still=false;
+  $('panel').style.display="none";raceHud.hidden=false;
+}
+function pauseRace(){
+  if(!rally || mode!=='race')return;
+  mode='racePause';raceHud.hidden=true;
+  panel('<h2>比賽暫停</h2>','<p>W 加速　S／空白鍵煞車　A D 控制路線<br>C 切換視角　L 切換畫質　P 繼續</p>',[
+    ['繼續比賽',unpauseRace],['重新發車',()=>green(rally.laps,rally.solo)],['選擇賽制',()=>{prepGrid(9);previewRace()}],[rally.origin==='intro'?'返回主選單':'返回海霧市',leaveRidge]]);
+}
+racePause.onclick=pauseRace;
+function leaveRidge(){
+  const r=rally;raceHud.hidden=true;
+  cam.position.copy(r.eye);cam.quaternion.copy(r.rot);cam.fov=r.fov;cam.updateProjectionMatrix();
+  rally=null;document.body.classList.remove('onCircuit');keys={};still=false;
+  if(r.origin==='intro')intro();else{resume();say('返回海霧市',2)}
+}
+function sortedDrivers(){
+  return rally.field.slice().sort((a,b)=>a.finish!=null&&b.finish!=null?a.finish-b.finish:a.finish!=null?-1:b.finish!=null?1:b.s-a.s);
+}
+function finishRace(){
+  const r=rally,a=r.field[0],order=sortedDrivers(),rank=order.indexOf(a)+1;
+  achievementRaceFinish(r,rank);
+  r.phase='done';mode='podium';raceHud.hidden=true;still=false;
+  const result=order.map((v,i)=>'<li class="'+(v.i?'':'you')+'"><span>'+String(i+1).padStart(2,'0')+'</span><strong>'+raceNames[v.i]+'</strong><span>'+(v.finish==null?'距終點 '+Math.ceil(r.total-v.s)+' m':prettyTime(v.finish))+'</span></li>').join('');
+  panel('<h2>'+(r.solo?'計時完成':'第 '+rank+' 名　／　9')+'</h2>',
+    '<div class="result"><ol>'+result+'</ol><div>完賽時間<b>'+prettyTime(a.finish)+'</b>最佳單圈<b>'+prettyTime(bestTime(min(...a.times)))+'</b>'+a.times.map((t,i)=>'第 '+(i+1)+' 圈　'+prettyTime(t)).join('<br>')+'</div></div>',
+    [['再跑一次',()=>green(r.laps,r.solo)],['選擇賽制',()=>{prepGrid(9);previewRace()}],[r.origin==='intro'?'返回主選單':'返回海霧市',leaveRidge]]);
+  sfx.playChime(true);
+}
+function positionGT(o){
+  let t=ridge.sample(o.s);
+  o.g.position.copy(ridge.point(t,o.d,.034));
+  o.g.rotation.set(t.slope,t.yaw-Math.atan2(o.dx,max(12,o.v))*.79,t.bank+clamp(o.dx*.003,-.05,.05),'YXZ');
+  o.g.braking(o.brake);if(o.g.boostFX)o.g.boostFX.visible=!!o.boostActive;o.frame=t;
+}
+function turnAhead(s,v){
+  let k=0,dist=0;
+  for(let j=0;j<=7;j++){
+    let ahead=7+j*(4+v*.153),t=ridge.nodes[Math.floor(ridge.wrap(s+ahead)/ridge.length*ridge.nodes.length)];
+    if(abs(t.k)>abs(k)){k=t.k;dist=ahead}
+  }
+  return {k,dist};
+}
+// AI 專用的全賽道預判表，僅依遊戲曲率與虛擬物理計算。
+function raceAICap(o){
+  const nodes=ridge.nodes,N=nodes.length,ds=ridge.length/N;
+  if(!ridge.aiEnvelope){
+    const a=Float32Array.from(nodes,n=>min(64.7,Math.sqrt(30.2/max(.001,abs(n.k)))));
+    // 反向傳播速度限制，讓賽車在連續彎前預先安排虛擬減速。
+    for(let j=2*N-1;j>=0;j--){
+      const i=j%N,next=(i+1)%N;
+      a[i]=min(a[i],Math.sqrt(a[next]*a[next]+2*17.5*ds));
+    }
+    ridge.aiEnvelope=a;
+  }
+  const f=ridge.wrap(o.s)/ds,i=Math.floor(f),a=ridge.aiEnvelope;
+  return (a[i]+(a[(i+1)%N]-a[i])*(f-i))*o.pace;
+}
+function pilot(o,dt){
+  const n=o.frame,t=turnAhead(o.s,o.v);
+  let v=o.v,a,limit=68;
+  if(!o.i){
+    const c=o.spec||raceCars[0];
+    let gas=max(Number(!!(keys.KeyW||keys.ArrowUp)),padRT),
+      brake=max(Number(!!(keys.KeyS||keys.ArrowDown||keys.Space||padBrake)),padLT);
+    const side=clamp(axis('KeyD','KeyA')+axis('ArrowRight','ArrowLeft')+padX,-1,1);
+    o.steer=ease(o.steer,side,10,dt);
+    let lateral=o.v*o.v*n.k;
+    o.dx=ease(o.dx,(o.steer*c.handle+clamp(lateral*.18*31/c.grip,-16,16))*clamp(v/10,0,1),6.5,dt);
+    o.brake=brake>.07;
+    o.boostActive=!!(c.boost&&o.nitro>0&&gas>.1&&brake<.07&&(keys.ShiftLeft||keys.ShiftRight||padTurbo));
+    if(o.boostActive)o.nitro=max(0,o.nitro-dt);
+    a=gas*c.acc-brake*c.brake-1.5-c.drag*v*v-9.5*n.slope+(o.boostActive?14:0);
+    if(abs(lateral)>c.grip)a-=min(22,(abs(lateral)-c.grip)*.96);
+    if(o.boostActive)limit=c.boostTop;
+    else if(v>c.top){limit=max(c.top,v);a=min(a,-3.8)}
+    else limit=c.top;
+  }else{
+    // 獨立配速、預判速度、換線保持與車流避讓。
+    const line=clamp(-n.k*193+t.k*104,-4.15,4.15)+sin(o.i*7+o.s*.015)*.27;
+    let want=line,cap=raceAICap(o),close=null,range=clamp(20+v*.72,24,66);
+    for(const b of rally.field){
+      if(b===o||b.finish!=null)continue;
+      const gap=b.s-o.s;
+      if(gap>0&&gap<range&&abs(b.d-o.d)<3.05&&(!close||b.s<close.s))close=b;
+    }
+    o.passFor=max(0,o.passFor-dt);
+    const laneCost=x=>{
+      let cost=abs(x-line)*.38+abs(x-o.d)*.18;
+      for(const b of rally.field){
+        if(b===o||b.finish!=null)continue;
+        const gap=b.s-o.s,side=abs(x-b.d);
+        if(gap<-10||gap>range||side>3.05)continue;
+        const danger=gap>0?1+max(0,v-b.v)*.14:1.8;
+        cost+=(3.05-side)*danger*(gap<10?5.5:2.5)*(1-abs(gap)/ (range+10));
+      }
+      return cost;
+    };
+    if(close){
+      const opts=[line,o.d,close.d-3.15,close.d+3.15,-4.7,0,4.7]
+        .filter(x=>abs(x)<5.72);
+      if(o.passFor>0&&o.passLine!=null)opts.push(o.passLine);
+      opts.sort((x,y)=>laneCost(x)-laneCost(y));
+      const next=opts[0]??line;
+      // 保持已選路線，直到完成超越或出現明顯阻擋。
+      if(o.passFor<=0||o.passLine==null||laneCost(next)+2.1<laneCost(o.passLine)){
+        o.passLine=next;o.passFor=.95;
+      }
+      want=o.passLine;
+      let gap=close.s-o.s,side=abs(close.d-o.d);
+      if(gap<12.5&&side<2.42){
+        cap=min(cap,max(0,close.v+(gap-5.3)*1.75));
+      }
+    }else if(o.passFor>0&&o.passLine!=null)want=o.passLine;
+    else o.passLine=null;
+    // 平行車輛保留橫向空間，避免多台車搶入同一位置。
+    for(const b of rally.field)if(b!==o&&b.finish==null&&abs(o.s-b.s)<5.7&&abs(b.d-want)<2.5){
+      const side=o.d>=b.d?1:-1;
+      const safe=b.d+side*2.75;
+      if(abs(safe)<5.78)want=safe;
+      else if(b.s>o.s)cap=min(cap,max(0,b.v-1.4));
+    }
+    o.dx=ease(o.dx,clamp((want-o.d)*3.1,-7.7,7.7)*clamp(v/10,0,1),7.4,dt);
+    a=clamp((cap-o.v)*3.4,-28,16.0*o.pace-.0027*v*v);
+    o.brake=a<-3;
+  }
+  o.v=clamp(v+a*dt,0,limit);
+  o.d+=o.dx*dt;
+  if(abs(o.d)>6.25)o.v*=Math.exp(-.49*dt);
+  if(abs(o.d)>7.99){
+    o.d=Math.sign(o.d)*7.98;o.dx*=-.24;
+    if(o.i===0&&rally.shake<=0){rally.shake=.24;sfx.playImpact(false)}
+    o.v*=Math.exp(-dt*1.04);
+  }
+}
+function raceStep(dt){
+  let r=rally;
+  if(r.phase==='count'){
+    r.count-=dt;
+    if(Math.ceil(r.count)<r.beep){
+      r.beep=Math.ceil(r.count);tone(r.beep?500:1040,r.beep?.086:.31,.08);
+    }
+    if(r.count<=0)r.phase='live';
+    return;
+  }
+  if(!r.achievementStarted){r.achievementStarted=true;achievementUnlock('race_start')}
+  r.elapsed+=dt;r.shake=max(0,r.shake-dt);r.hold-=dt;
+  for(let o of r.field)if(o.finish==null)pilot(o,dt);
+  if(r.field[0].boostActive){r.achievementBoost+=dt;if(r.achievementBoost>=1)achievementUnlock('race_nitro')}
+  for(let i=0;i<r.field.length;i++){
+    const a=r.field[i];if(a.finish!=null)continue;
+    for(let j=i+1;j<r.field.length;j++){
+      const b=r.field[j];if(b.finish!=null)continue;
+      let gap=b.s-a.s,dx=b.d-a.d;
+      if(abs(gap)>=4.9||abs(dx)>=2.21)continue;
+      if(abs(dx)>1.37||abs(gap)<3.2){
+        const push=(2.24-abs(dx))*.5*Math.sign(dx||1);
+        a.d=clamp(a.d-push,-7.99,7.99);b.d=clamp(b.d+push,-7.99,7.99);
+      }else{
+        let front=gap>0?b:a,back=gap>0?a:b;
+        back.v=min(back.v,max(0,front.v-.9));back.s=front.s-4.91;
+        if(!back.i){r.hold=.38;r.splitText='左右換線超車'}
+      }
+    }
+  }
+  for(let o of r.field){
+    if(o.finish!=null){
+      // 完賽車輛滑出直線，避免再次繞場影響仍在比賽的玩家。
+      if(o.s<r.total+110){
+        o.s+=dt*o.v;o.d=ease(o.d,7.4,1.45,dt);positionGT(o);
+      }
+      continue;
+    }
+    let step=o.v*dt/clamp(1+o.frame.k*o.d,.81,1.19);
+    o.s+=step;
+    if(o.s>=o.lap*ridge.length){
+      let stamp=r.elapsed-dt*(o.s-o.lap*ridge.length)/max(.0001,step);
+      let lapTime=stamp-o.split;o.times.push(lapTime);o.split=stamp;
+      if(!o.i){
+        achievementUnlock('race_lap');
+        r.hold=3.8;r.splitText='單圈　'+prettyTime(lapTime);r.best=bestTime(lapTime);sfx.playChime();
+      }
+      if(o.lap===r.laps)o.finish=stamp;
+      else{ o.lap++;if(!o.i&&o.spec.boost)o.nitro=o.spec.boost; }
+    }
+    positionGT(o);
+  }
+  if(r.field[0].finish!==null)finishRace();
+}
+function setRaceCam(dt){
+  let r=rally,o=r.field[0],f=o.frame,camBack=[7.5,10.7,1.12][r.view], height=[3.12,5.13,1.77][r.view];
+  let tail=ridge.sample(o.s-camBack),lead=ridge.sample(o.s+11+o.v*.109);
+  let eye=ridge.point(tail,o.d-o.dx*.085,height),aim=ridge.point(lead,o.d*.76+o.dx*.14,1.15);
+  if(r.view===2)aim.y+=.15;
+  eye.y+=r.shake*.17*sin(r.elapsed*93);
+  cam.position.copy(eye);cam.lookAt(aim);cam.rotateZ(f.bank*.41-o.dx*.0021);
+  cam.fov=ease(cam.fov,58+o.v*.24+(r.view===2?6:0),7,dt);cam.updateProjectionMatrix();
+}
+function chartRace(el,live=true){
+  const c=el.getContext('2d'),w=el.width,h=el.height;
+  c.clearRect(0,0,w,h);c.save();
+  let scale=min((w-46)/ridge.size.x,(h-46)/ridge.size.z);
+  c.translate(w/2,h/2);c.scale(scale,scale);c.translate(-ridge.center.x,-ridge.center.z);
+  c.lineJoin='round';c.lineCap='round';
+  function path(start,end,color,lw){
+    c.beginPath();for(let i=start;i<=end;i+=2){
+      let q=ridge.nodes[i%ridge.nodes.length].pos;c.lineTo(q.x,q.z);
+    }
+    c.lineWidth=lw/scale;c.strokeStyle=color;c.stroke();
+  }
+  let N=ridge.nodes.length;
+  path(0,N+2,'rgba(9,12,29,.82)',live?14:10);
+  path(0,N+2,'#ffe8ce',live?7:5);
+  if(live)path(0,Math.ceil(N*ridge.wrap(max(0,rally.field[0].s))/ridge.length),'#5affdc',7);
+  if(!live)path(Math.round(.25*N),Math.round(.51*N),'#fa765a',5);
+  function dot(q,rad,color){
+    c.beginPath();c.arc(q.x,q.z,rad/scale,0,pi*2);c.fillStyle=color;c.fill();c.strokeStyle='#0a0a1c';c.lineWidth=2/scale;c.stroke();
+  }
+  dot(ridge.nodes[0].pos,live?7:6,'#ffae57');
+  if(live)for(let o of [...rally.field].reverse()){
+    if(o.finish!=null)continue;
+    if(o.i){dot(o.frame.pos,7,'#ff775c');continue}
+    c.save();c.translate(o.frame.pos.x,o.frame.pos.z);c.rotate(-o.frame.yaw);c.scale(1/scale,1/scale);
+    c.beginPath();c.moveTo(0,-21);c.lineTo(14,14);c.lineTo(0,8);c.lineTo(-14,14);c.closePath();
+    c.fillStyle='#64ffdf';c.fill();c.strokeStyle='#0a0a1c';c.lineWidth=3;c.stroke();c.restore();
+  }
+  c.restore();
+}
+function drawRace(){
+  let r=rally,o=r.field[0],rank=sortedDrivers().indexOf(o)+1;
+  $('raceRank').textContent=r.solo?'TT':rank+' / 9';
+  $('raceLap').textContent='第 '+o.lap+' / '+r.laps+' 圈';
+  $('raceTime').textContent=prettyTime(r.elapsed);
+  $('raceSplit').textContent='本圈　'+prettyTime(r.elapsed-o.split);
+  $('raceSpeed').textContent=Math.round(o.v*3.6);
+  $('raceProgress').style.width=clamp(100*o.s/r.total,0,100)+'%';
+  const c=o.spec||raceCars[0];
+  $('raceSpeedBar').style.width=clamp(o.v/(c.boostTop||c.top)*100,0,100)+'%';
+  $('raceCarLabel').textContent=c.name;
+  $('raceNitro').hidden=!c.boost;
+  $('raceNitroFill').style.width=(c.boost?100*o.nitro/c.boost:0)+'%';
+  $('raceNitroText').textContent=c.boost?(o.boostActive?'BOOST':o.nitro.toFixed(1)+' s'):'';
+  $('raceNitro').classList.toggle('active',!!o.boostActive);
+  $('raceCount').textContent=r.phase==='count'?min(3,Math.ceil(r.count)):r.elapsed<.81?'GO':'';
+  if(ridge.long){
+    let s=ridge.wrap(max(0,o.s)),label='T13';
+    for(let z of ridge.names)if(z.s<=s)label=z.label;
+    $('raceSector').textContent=label+'   /   '+(s/1000).toFixed(2)+' km';
+  }else $('raceSector').textContent='';
+  let t=turnAhead(o.s,o.v);
+  $('raceBend').textContent=r.hold>0?r.splitText:abs(o.d)>6.25?'路肩減速':abs(t.k)>.009?
+    ((t.k>0?'↰ 左彎':'↱ 右彎')+'  '+(o.v**2*abs(t.k)>28?'減速':'前方 '+Math.round(t.dist)+' m')):'直線加速';
+  $('raceBend').classList.toggle('slow',abs(o.d)>6.25||o.v**2*abs(t.k)>28);
+  $('raceHelp').textContent=padLive?'RT 油門　LT 煞車　左桿轉向　Menu 暫停':'W 油門　S 煞車　A D 選線　C 視角　P 暫停';
+  if(c.boost)$('raceHelp').textContent+=padLive?'　RB 氮氣':'　Shift 氮氣';
+  chartRace(raceMap);
+}
+function frameRidge(dt){
+  if(mode==='race'){
+    let count=max(1,Math.ceil(dt/.015));
+    for(let j=0;j<count&&mode==='race';j++)raceStep(dt/count);
+    if(mode==='race'){setRaceCam(dt);drawRace()}
+  }else if(still)return;
+  else still=true;
+  const f=rally.field[0].g.position;
+  ridge.skyDome.position.copy(cam.position);
+  ridge.light.position.copy(f).add(V(-80,64,-72));ridge.light.target.position.copy(f);
+  for(let b of ridge.hills)b.mesh.visible=dist(b.q,f)<(lite?660:960);
+  for(let b of ridge.groves)b.inst.visible=dist(b.q,f)<(lite?335:625);
+  for(let o of rally.field)o.g.visible=(o.finish==null||o.s<rally.total+110)&&dist(o.g.position,f)<430;
+  gl.render(ridge.world,cam);
+}
+function circuitKey(e){
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  let k=e.code;
+  if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Space','Enter'].includes(k))e.preventDefault?.();
+  keys[k]=true;if(e.repeat)return;
+  if(mode==='race'){
+    if(k==='KeyP'||k==='Escape')return pauseRace();
+    if(k==='KeyC')rally.view=(rally.view+1)%3;
+    if(k==='KeyL'){
+      lite=!lite;ridge.light.castShadow=gl.shadowMap.enabled=sun.castShadow=!lite;resize();
+    }
+  }else if(mode==='pit'&&(k==='ArrowLeft'||k==='ArrowRight')){chooseRaceCar((raceChoice+raceCars.length+(k==='ArrowRight'?1:-1))%raceCars.length)}
+  else if(k==='KeyB'&&mode==='pit'){switchCircuit()}else if(k==='Escape'||(mode==='racePause'&&k==='KeyP')){
+    if(mode==='racePause')unpauseRace();else leaveRidge();
+  }else if(k==='Enter')($('panel').querySelector('button:focus')||$('btns').firstChild)?.click();
+}
+
+// 持久化成就：與劇情存檔分開，從遊戲事件判定，不靠選單假解鎖。
+const achievementCatalog=[
+  {id:'city_start',group:'城市探索',name:'首次播送',desc:'首次進入海霧市自由遊玩。'},
+  {id:'city_drive',group:'城市探索',name:'海霧駕駛',desc:'在城市中實際駕駛一般汽車。'},
+  {id:'city_room',group:'城市探索',name:'門後的世界',desc:'探索一處建築室內。'},
+  {id:'city_flight',group:'城市探索',name:'離開地平線',desc:'駕駛遊戲飛機升至 25 公尺。'},
+  {id:'city_sky',group:'城市探索',name:'雲端頻率',desc:'駕駛遊戲飛機升至 100 公尺。'},
+  {id:'race_start',group:'北環競速',name:'綠燈亮起',desc:'首次正式開始一場山道賽事。'},
+  {id:'race_lap',group:'北環競速',name:'第一圈',desc:'首次完成一整圈賽道。'},
+  {id:'race_long',group:'北環競速',name:'北環印記',desc:'完成紐柏林北環長賽道賽事。'},
+  {id:'race_short',group:'北環競速',name:'海霧山道',desc:'完成 4.93 公里短賽道賽事。'},
+  {id:'race_solo',group:'北環競速',name:'與時間對話',desc:'完成一場單人計時賽。'},
+  {id:'race_finish',group:'北環競速',name:'終點線',desc:'首次完成九車競速賽。'},
+  {id:'race_podium',group:'北環競速',name:'頒獎時刻',desc:'在九車競速中獲得前三名。'},
+  {id:'race_win',group:'北環競速',name:'北環冠軍',desc:'在九車競速中獲得第一名。'},
+  {id:'race_endurance',group:'北環競速',name:'耐力試煉',desc:'完成一場雙圈賽事。'},
+  {id:'race_nitro',group:'北環競速',name:'離子脈衝',desc:'使用 ION X 在賽事中累計氮氣加速一秒。'},
+  {id:'race_garage',group:'北環競速',name:'車庫全制霸',desc:'使用四款不同賽車各完成一次賽事。'}
+];
+const achievementKey='974-achievements-v1',achievementById=new Map(achievementCatalog.map(a=>[a.id,a]));
+const achievementData={unlocked:{},cars:[]};
+function achievementLoad(){
+  try{
+    const data=JSON.parse(localStorage.getItem(achievementKey)||'{}');
+    for(const a of achievementCatalog){
+      const stamp=Number(data.unlocked?.[a.id]);
+      if(Number.isFinite(stamp)&&stamp>0&&!achievementData.unlocked[a.id])achievementData.unlocked[a.id]=stamp;
+    }
+    if(Array.isArray(data.cars))for(const id of data.cars)if([97,88,46,9].includes(id)&&!achievementData.cars.includes(id))achievementData.cars.push(id);
+  }catch{}
+}
+achievementLoad();
+function achievementSave(){
+  try{achievementLoad();localStorage.setItem(achievementKey,JSON.stringify(achievementData))}catch{}
+}
+const achievementQueue=[];
+let achievementUntil=0,achievementReturn=null;
+function achievementCount(){return achievementCatalog.filter(a=>!!achievementData.unlocked[a.id]).length}
+function achievementShowNext(now=performance.now()){
+  const el=$('achievementToast');
+  if(!achievementQueue.length){el.hidden=true;achievementUntil=0;return}
+  const a=achievementQueue.shift();
+  $('achievementToastName').textContent=a.name;
+  $('achievementToastDesc').textContent=a.desc;
+  el.hidden=false;
+  el.classList.remove('achievementIn');
+  // 強制重新啟動動畫，連續解鎖仍依序顯示。
+  void el.offsetWidth;el.classList.add('achievementIn');
+  achievementUntil=now+3600;
+}
+function achievementTick(now){
+  if(achievementUntil&&now>=achievementUntil)achievementShowNext(now);
+}
+function achievementUnlock(id){
+  const a=achievementById.get(id);
+  if(!a||achievementData.unlocked[id])return false;
+  achievementData.unlocked[id]=Date.now();
+  achievementSave();
+  achievementQueue.push(a);
+  if(!achievementUntil)achievementShowNext();
+  return true;
+}
+function achievementCity(){
+  if(mode!=='play')return;
+  if(inside)achievementUnlock('city_room');
+  if(ride&&ride!==plane&&ride!==crawler&&abs(ride.speed)>=4)achievementUnlock('city_drive');
+  if(ride===plane&&p.y>=25)achievementUnlock('city_flight');
+  if(ride===plane&&p.y>=100)achievementUnlock('city_sky');
+}
+function achievementRaceFinish(r,rank){
+  achievementUnlock('race_lap');
+  achievementUnlock(ridge.long?'race_long':'race_short');
+  if(r.solo)achievementUnlock('race_solo');
+  else{
+    achievementUnlock('race_finish');
+    if(rank<=3)achievementUnlock('race_podium');
+    if(rank===1)achievementUnlock('race_win');
+  }
+  if(r.laps>=2)achievementUnlock('race_endurance');
+  const id=r.field[0].spec?.id;
+  if([97,88,46,9].includes(id)&&!achievementData.cars.includes(id)){
+    achievementData.cars.push(id);achievementSave();
+  }
+  if(achievementData.cars.length===4)achievementUnlock('race_garage');
+}
+function showAchievements(returnTo=intro){
+  achievementLoad();
+  mode='achievements';achievementReturn=returnTo;
+  const n=achievementCount(),total=achievementCatalog.length;
+  const category=group=>'<div class="achGroup"><h3>'+group+'</h3><div class="achCards">'+achievementCatalog.filter(a=>a.group===group).map(a=>{
+    const earned=!!achievementData.unlocked[a.id];
+    const progress=a.id==='race_garage'?' · '+achievementData.cars.length+'/4':'';
+    return '<article class="achCard '+(earned?'earned':'locked')+'"><span class="achIcon" aria-hidden="true">'+(earned?'✓':'○')+'</span><div><div class="achCardTitle">'+a.name+'</div><p>'+a.desc+'</p><small>'+ (earned?'已解鎖':'尚未解鎖')+progress+'</small></div></article>';
+  }).join('')+'</div></div>';
+  panel('<h2>成就</h2>','<div class="achSummary"><div><strong>'+n+'<small> / '+total+'</small></strong><span>已解鎖成就</span></div><div class="achProgress"><b style="width:'+100*n/total+'%"></b></div><span>'+Math.round(n/total*100)+'%</span></div>'+
+    '<div class="achCollection">'+category('城市探索')+category('北環競速')+'</div>',
+    [[returnTo===intro?'返回主選單':'返回暫停選單',()=>achievementReturn?.()]]);
+  $('panel').scrollTop=0;
+}
+
 ambience();
 intro();
 cam.position.set(6.5, 1.38, 49.8);
@@ -4707,6 +6096,7 @@ function frame(now) {
   now = Math.max(now, last);
   let dt = min(0.085, (now - last) / 1000);
   last = now;
+  if(rally)return frameRidge(dt);
   if (mode === "studio" && logoStart !== null) {
     logoTime += dt;
     if (logoTime > 4.2 || now - logoStart >= 4200) studioEnd();
@@ -4752,6 +6142,7 @@ function tick(now) {
     }
   }
   try {
+    achievementTick(now);
     frame(now);
     requestAnimationFrame(tick);
   } catch (err) {

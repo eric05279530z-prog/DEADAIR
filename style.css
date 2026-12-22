@@ -715,3 +715,122 @@ body.filming:not(.cleanShot) #directorUI{display:block}
 #flightHelp{bottom:4%;left:50%;transform:translateX(-50%);width:max-content;max-width:94%;font-size:clamp(11px,1vw,14px);line-height:1.8;text-align:center}
 
 .hideGameHUD #hud,.hideGameHUD #padStatus{display:none!important}
+
+/* 北環山道 */
+.onCircuit #audioNotice,.onCircuit #padStatus{display:none!important}
+#raceHUD{position:fixed;inset:0;z-index:2;pointer-events:none;user-select:none;background:linear-gradient(#0a112634,transparent 27%,transparent 64%,#05122675);font-variant-numeric:tabular-nums;text-shadow:0 2px 6px #07142277}
+#raceHUD .stageTop{position:absolute;top:4%;left:3%;right:3%;display:flex;justify-content:space-between;align-items:start}
+.stageTop>div{display:grid;border-left:4px solid var(--ice);padding:10px 19px;background:linear-gradient(95deg,#081123ee,#10182daa);border-radius:3px 10px 10px 3px}
+.stageTop>div:last-child{text-align:right;border-color:#ff9265}
+.stageTop small{font:800 clamp(11px,1vw,16px) system-ui;letter-spacing:2px;color:var(--ice)}
+.stageTop strong,#raceDial strong{color:#fff;font:italic 900 clamp(22px,2.62vw,44px) Arial,sans-serif;letter-spacing:-1px}
+.stageTop span{font-size:clamp(10px,1vw,16px)}
+#raceTime{font-size:clamp(19px,2.1vw,32px)}
+#raceTrack{position:absolute;left:33%;top:5%;height:4px;width:34%;background:#0006;box-shadow:0 1px 4px #0003}
+#raceProgress,#raceSpeedBar{height:100%;background:var(--ice)}
+#raceBend,#raceCount,#raceHelp{position:absolute;left:50%;transform:translateX(-50%);text-align:center;white-space:nowrap}
+#raceCount{top:22%;font:italic 1000 clamp(58px,14vh,175px) Arial;color:#fffbe9;text-shadow:4px 5px 0 #ff5d38,0 4px 24px #36164166}
+#raceBend,#raceHelp{background:#0a1124df;letter-spacing:1px;border-radius:6px}
+#raceBend{top:8%;padding:7px 15px;font-size:clamp(12px,1.2vw,19px);color:var(--ice)}
+#raceBend.slow{background:#b63721;color:#fff}
+#raceHelp{bottom:4%;font-size:clamp(10px,1vw,14px);padding:8px 14px}
+#raceMap{position:absolute;left:2.3%;bottom:4%;width:min(20vw,27vh);filter:drop-shadow(0 4px 6px #07091c55)}
+#raceDial{position:absolute;bottom:5%;right:3.5%;width:17vw;font:italic 800 clamp(11px,1.4vw,22px) Arial;text-align:right}
+#raceDial strong{font-size:clamp(32px,5.8vw,94px);letter-spacing:-.055em}
+#raceDial>div{height:6px;background:#0b0b1980;transform:skew(-20deg)}
+#raceSpeedBar{background:linear-gradient(90deg,#71ffdf,#ffbe7a,#ff4b50)}
+#racePause{position:absolute;top:calc(5% + 91px);right:3%;pointer-events:auto;padding:6px 12px;background:#0b1129aa;color:#fff}
+#panel[data-mode="pit"],#panel[data-mode="podium"],#panel[data-mode="racePause"]{justify-content:safe center;background:linear-gradient(95deg,#061020fa 1%,#0b172adc 26%,#0f11223d 62%,transparent 100%)}
+#panel[data-mode="pit"] h2{font-size:clamp(32px,4.5vw,72px);font-weight:950;letter-spacing:0;font-style:italic;color:#fff7df}
+.raceBrief,.result{display:flex;gap:24px;max-width:max-content;align-items:center;line-height:1.9;font-size:clamp(12px,1.1vw,17px);font-variant-numeric:tabular-nums}
+.raceBrief strong{font:italic 950 22px Arial;color:#7affdf}
+#raceSketch{width:clamp(127px,14vw,220px);height:clamp(125px,23vh,230px);object-fit:contain}
+.result ol{list-style:none;margin:12px 0;padding:0;min-width:clamp(230px,27vw,380px)}
+.result li{display:grid;grid-template-columns:15% 35% 50%;padding:3px 12px;border-bottom:1px solid #92b1d536;background:#0b1027c4}
+.result li span:last-child{text-align:right}
+.result li.you{color:#081620;background:#86f4dd}
+.result b{display:block;font:italic 900 26px Arial;margin-bottom:15px}
+@media(max-height:580px){#raceSketch{height:100px}#racePause{top:calc(5% + 72px)}.result li{padding:0 10px}.raceBrief{line-height:1.55}.stageTop>div{padding:5px 9px}#raceHelp{display:none}}
+
+#panel[data-mode="intro"],#panel[data-mode="map"]{justify-content:safe center}
+#panel[data-mode="pit"] p{max-width:34em}
+#raceHUD[hidden]{display:none!important}
+@media(max-width:680px){.raceBrief,.result{gap:12px}.result{flex-wrap:wrap}.result ol{min-width:215px}#raceHelp{display:none}#racePause{top:110px}.stageTop>div{padding:5px 7px}#raceBend{top:17%}#raceTrack{top:15%;left:20%;width:60%}#raceDial{width:23vw}#raceMap{width:31vw}}
+#raceSector{position:absolute;left:50%;transform:translateX(-50%);top:calc(8% + 46px);font:bold italic 15px Arial;color:#fff;letter-spacing:.5px;white-space:nowrap;text-shadow:0 1px 4px #06051a,0 1px 9px #06051a}
+#panel[data-mode="pit"] #btns{max-width:min(565px,70vw)}
+#panel[data-mode="pit"] button:nth-child(4){background:#102134e6;color:#ffbb8c;border-color:#ff9469}
+#panel[data-mode="pit"] button:nth-child(4):hover{background:var(--ice);color:#111832}
+@media(max-width:680px){#raceSector{top:calc(17% + 40px);font-size:12px}}
+
+/* 賽前選車：與既有北環選單共用左側資訊區，保留右側三維車輛。 */
+#panel[data-mode="pit"]{padding-top:clamp(16px,3.2vh,38px);padding-bottom:clamp(16px,3.2vh,38px)}
+#panel[data-mode="pit"] #raceSketch{height:clamp(82px,18vh,170px);width:clamp(104px,12vw,185px)}
+#panel[data-mode="pit"] .raceBrief{line-height:1.6;gap:16px}
+#panel[data-mode="pit"] h2{margin:6px 0;font-size:clamp(30px,4.3vw,66px)}
+.gtGarage{width:min(525px,68vw);margin:9px 0 0;padding:12px 14px 10px;border:1px solid #9dc6da45;border-radius:10px;background:#0b1526df}
+.gtTitle{display:flex;align-items:center;justify-content:space-between;color:#dce8ed;font-size:12px;letter-spacing:1.1px;margin-bottom:8px}
+.gtTitle span{color:#9ab3c6;letter-spacing:0}
+.gtChoices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+#panel[data-mode="pit"] .gtChoices button{background:#1a2739;color:#d6e5ef;border:1px solid #425269;border-radius:5px;margin:0;padding:7px 4px;font:bold clamp(9px,1vw,13px) Arial;display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;transform:none}
+#panel[data-mode="pit"] .gtChoices button[aria-pressed="true"]{border-color:var(--ice);background:#193c43;color:#b5fff0}
+#panel[data-mode="pit"] .gtChoices button:hover{border-color:var(--ice)}
+.gtChoices button i{width:8px;height:8px;flex:none;border-radius:50%;background:var(--paint);box-shadow:0 0 7px var(--paint)}
+.gtChoices button span{color:#b2eaff}
+.gtInfo{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 11px;margin-top:9px}
+.gtInfo strong{font:italic 900 19px Arial;color:#fef3da}
+.gtInfo span{font-size:11px;color:#b8c8da}
+.gtStats{display:grid;grid-template-columns:1fr 1fr;gap:6px 15px;margin-top:8px}
+.gtStats>div>span{display:flex;justify-content:space-between;font-size:11px;color:#dbe5ed}
+.gtStats b{color:#f0f5f4;letter-spacing:.2px}
+.gtStats i,.nitroTrack{display:block;overflow:hidden;background:#39465d;border-radius:2px;height:4px;margin-top:4px}
+.gtStats em{height:100%;display:block;background:linear-gradient(90deg,#4cbfaa,#8cffe3)}
+.gtNitro{color:#92dfff;font-size:11px;margin-top:8px}
+#panel[data-mode="pit"] .gtControls{font-size:clamp(11px,1.03vw,14px);line-height:1.65;margin:9px 0 0}
+#panel[data-mode="pit"] #btns{margin-top:10px}
+#raceCarLabel{position:absolute;right:3.5%;bottom:calc(5% + clamp(64px,9vw,150px));color:#d7e7f2;font:italic 800 clamp(12px,1.4vw,21px) Arial}
+#raceNitro{position:absolute;right:3.5%;bottom:calc(5% + clamp(87px,11vw,178px));width:17vw;min-width:112px;color:#b1e6ff;background:#071426c9;border-radius:5px;padding:8px;box-shadow:0 3px 14px #06102266;text-align:left;font:800 12px Arial}
+#raceNitro[hidden]{display:none!important}
+#raceNitro span{display:flex;justify-content:space-between;gap:3px}
+#raceNitro b{color:#b7edff}
+#raceNitroFill{display:block;height:100%;background:linear-gradient(90deg,#4988ff,#81f9ff)}
+#raceNitro.active{box-shadow:0 0 20px #43bcff80;border:1px solid #93f4ff}
+@media(max-width:680px){.gtGarage{width:min(525px,86vw);padding:8px}.gtChoices{grid-template-columns:repeat(2,minmax(0,1fr))}#panel[data-mode="pit"] #btns{max-width:88vw}}
+@media(max-height:650px){#panel[data-mode="pit"] #raceSketch{height:82px}.gtGarage{padding:8px 10px}.gtInfo{margin-top:5px}.gtStats{margin-top:5px;gap:4px 12px}.gtTitle{margin-bottom:5px}}
+
+#tankSight{position:absolute;transform:translate(-50%,-50%);width:28px;height:28px;border:2px solid currentColor;border-radius:50%;filter:drop-shadow(0 1px 2px #0b0c16);pointer-events:none}
+#tankSight::before{content:"";position:absolute;inset:10px;background:currentColor;border-radius:50%;box-shadow:-15px 0 currentColor,15px 0 currentColor,0 15px currentColor,0 -15px currentColor}
+#tankSight::after{content:attr(data-label);position:absolute;left:50%;top:34px;transform:translateX(-50%);padding:3px 7px;border-radius:3px;background:#050a1ebf;white-space:nowrap;font:bold 12px system-ui;letter-spacing:1px;font-variant-numeric:tabular-nums}
+
+/* 成就總覽與非阻塞式遊戲通知 */
+#panel[data-mode="achievements"]{justify-content:flex-start;align-items:flex-start;padding:clamp(24px,4vh,46px) clamp(18px,7vw,130px);background:linear-gradient(95deg,#080e20f8,#0b1425ee 62%,#12162c9e)}
+#panel[data-mode="achievements"] h2{font-size:clamp(36px,4.6vw,64px);letter-spacing:.1em;margin:6px 0 14px;color:#fff2d7}
+#panel[data-mode="achievements"]>div:not(#btns){width:min(1080px,100%)}
+.achSummary{display:flex;align-items:center;gap:20px;padding:14px 18px;border:1px solid #5267797a;background:#111d31db;border-radius:10px}
+.achSummary>div:first-child{display:grid;min-width:102px;gap:3px}
+.achSummary strong{font:italic 900 clamp(26px,3vw,42px) Arial;color:#8cfce6}
+.achSummary strong small{color:#b1bece;font:700 16px Arial;letter-spacing:0}
+.achSummary span{font-size:12px;color:#bbd1de}
+.achProgress{height:8px;flex:1;background:#35435a;border-radius:9px;overflow:hidden}
+.achProgress b{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#38b89b,#99ffe7)}
+.achGroup h3{font:700 15px system-ui;color:#ffcc9d;margin:18px 0 8px;letter-spacing:.09em}
+.achCards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.achCard{display:flex;gap:10px;min-width:0;min-height:86px;padding:10px;background:#101a2bda;border:1px solid #667a953b;border-radius:8px;align-items:flex-start}
+.achCard.earned{border-color:#74e6c47d;background:linear-gradient(112deg,#173931c4,#122031e6)}
+.achIcon{width:32px;height:32px;flex:none;border-radius:8px;display:grid;place-items:center;color:#a9b7c7;background:#293a52;font:900 20px Arial}
+.achCard.earned .achIcon{background:#8af1ce;color:#123c35}
+.achCardTitle{font-size:14px;font-weight:850;line-height:1.4;color:#e6eff6}
+#panel[data-mode="achievements"] .achCard p{font-size:11px;color:#b4c6d5;line-height:1.45;margin:4px 0}
+.achCard small{font:700 10px system-ui;letter-spacing:0;color:#9eafbd}
+.achCard.earned small{color:#8af1ce}
+#panel[data-mode="achievements"] #btns{margin-top:16px}
+#achievementToast[hidden]{display:none!important}
+#achievementToast{position:fixed;z-index:20;right:clamp(13px,3vw,58px);top:clamp(126px,22vh,220px);width:min(360px,85vw);display:flex;gap:13px;align-items:center;background:linear-gradient(105deg,#111b2cec,#152d32f5);border:1px solid #8ce6ce;border-left:4px solid #83f4d4;border-radius:10px;padding:14px 16px;color:#edf9f3;box-shadow:0 12px 38px #020619b0;pointer-events:none;backdrop-filter:blur(8px)}
+.achToastIcon{width:44px;height:44px;flex:none;display:grid;place-items:center;background:#8af4d4;color:#163e38;border-radius:10px;font:900 28px Arial}
+#achievementToast small{font:750 11px system-ui;letter-spacing:.12em;color:#ffce9f;display:block;margin-bottom:3px}
+#achievementToast strong{display:block;font-size:19px;line-height:1.3}
+#achievementToast p{margin:4px 0 0;color:#c7d6dd;font-size:12px;line-height:1.35}
+.achievementIn{animation:achievementAppear .25s ease-out both}
+@keyframes achievementAppear{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:translateX(0)}}
+@media(max-width:840px){.achCards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:475px){.achCards{grid-template-columns:1fr}.achSummary{gap:9px}.achSummary>div:first-child{min-width:80px}}
+@media(prefers-reduced-motion:reduce){.achievementIn{animation:none}}
