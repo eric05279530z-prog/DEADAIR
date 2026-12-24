@@ -838,3 +838,14 @@ body.filming:not(.cleanShot) #directorUI{display:block}
 @media(max-width:840px){.achCards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:475px){.achCards{grid-template-columns:1fr}.achSummary{gap:9px}.achSummary>div:first-child{min-width:80px}}
 @media(prefers-reduced-motion:reduce){.achievementIn{animation:none}}
+
+/* 主選單的推坑入口 */
+#panel[data-mode="intro"] #btns > button:nth-child(2) {
+  border-color:#ffb087;
+  background:linear-gradient(120deg,#ffda9b,#ff8991);
+  color:#251426;
+  font-weight:800;
+}
+#panel[data-mode="intro"] #btns > button:nth-child(2)::after {content:" ↗";font-weight:bold}
+#panel[data-mode="intro"] #btns > button:nth-child(2):hover {box-shadow:0 0 23px #ff7c8755}
+#panel[data-mode="intro"] #btns > button:focus-visible {outline:3px solid white;outline-offset:3px}

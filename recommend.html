@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b0c19">
+<title>推坑網頁｜死訊頻道 × GTA VI 的創作啟發</title>
+<style>
+*{box-sizing:border-box}
+:root{--dark:#0b0c19;--ice:#79f6e2;--peach:#ffbf91;--rose:#ff6386;--paper:#fff5df;--line:#ffffff30}
+html{scroll-behavior:smooth;scroll-padding-top:25px;background:var(--dark)}
+body{margin:0;color:var(--paper);font:16px/1.85 "PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
+a{color:inherit;text-decoration:none}
+a:focus-visible,button:focus-visible,video:focus-visible{outline:3px solid var(--peach);outline-offset:5px}
+.wrap{width:min(87%,1160px);margin:auto}
+header,footer,.row,.buttons,.nav{display:flex;align-items:center;justify-content:space-between;gap:22px}
+header{min-height:76px}
+.nav{font-size:14px;font-weight:700;gap:clamp(14px,3vw,38px)}
+.nav a:hover,footer a:hover{color:var(--ice)}
+.brand,.label,.num,small{font:800 12px/1.5 ui-monospace,Menlo,monospace;letter-spacing:.15em}
+.brand{display:flex;align-items:center;gap:12px;white-space:nowrap}
+.brand b{font:1000 italic 36px/1 Arial,sans-serif;letter-spacing:-.1em;color:var(--peach)}
+.brand i{display:inline-block;background:var(--ice);width:6px;height:6px;transform:rotate(45deg);margin-left:4px}
+.back{color:var(--ice)}
+.hero{position:relative;isolation:isolate;min-height:clamp(550px,78svh,860px);display:grid;align-items:center;overflow:hidden;background:#19132c}
+.hero:before,.hero:after{content:"";position:absolute;inset:0;z-index:-1}
+.hero:before{background:url('promo/cover.jpg') 54% center/cover}
+.hero:after{background:linear-gradient(90deg,#080b1bf5,rgba(10,9,28,.67) 38%,transparent 76%),linear-gradient(0deg,var(--dark),transparent 49%)}
+.hero .wrap{padding:62px 0 78px}
+.label{color:var(--ice);display:flex;gap:13px;align-items:center}
+.label:before{content:"";width:38px;height:3px;background:var(--rose)}
+h1,h2,h3,p{margin:0}
+h1{font:1000 italic clamp(84px,11.1vw,174px)/.81 "Arial Black",Arial,sans-serif;letter-spacing:-.083em;padding:6px .15em .09em 0;margin:24px 0 13px -.025em;width:max-content;color:var(--peach);background:linear-gradient(#fff0be 5%,#ffab82 47%,#ff487a);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(4px 5px 0 #4e204b)}
+.hero h2{font-size:clamp(25px,3vw,40px);letter-spacing:.22em}
+.hero p{font-size:clamp(16px,1.4vw,20px);font-weight:600;margin:17px 0 25px;text-shadow:0 2px 4px #090918}
+.buttons{justify-content:flex-start;gap:12px;flex-wrap:wrap}
+.cta,.alt{display:inline-flex;align-items:center;justify-content:center;gap:19px;font-size:15px;font-weight:850;padding:11px 22px;border-radius:6px;transition:transform .2s,filter .2s}
+.cta{background:var(--ice);color:#0d1526}
+.alt{background:#15182bba;border:1px solid #ffebd762}
+.cta:hover,.alt:hover{transform:translateY(-2px);filter:brightness(1.15)}
+section.wrap{padding:84px 0}
+.lead{display:grid;grid-template-columns:1fr 1.1fr;gap:7%;align-items:center;margin:22px 0 40px}
+h2{font-size:clamp(29px,3.55vw,54px);line-height:1.28;letter-spacing:.015em}
+p{color:#cecfdf}
+.hero p,.end p{color:var(--paper)}
+em{font-style:normal;color:var(--peach)}
+video{background:#101020;display:block;width:100%;aspect-ratio:64/27;object-fit:contain;border-radius:9px}
+.caption{margin-top:14px;color:#a9adc7;font-size:13px;flex-wrap:wrap;gap:5px}
+.num{color:var(--peach)}
+#explore{border-top:1px solid var(--line);padding-top:60px}
+.deck{display:grid;grid-template-columns:1.4fr 1fr;align-items:center;gap:5%;margin-top:26px}
+.frame{position:relative;overflow:hidden;border-radius:10px;background:#201c33}
+.frame img{display:block;width:100%;aspect-ratio:1.42;object-fit:cover}
+.frame small{position:absolute;bottom:18px;left:18px;padding:6px 12px;background:#070e20de;color:var(--ice);border-radius:3px}
+.options{display:grid}
+button{background:none;color:var(--paper);text-align:left;font:inherit;cursor:pointer;border:0;border-bottom:1px solid var(--line);padding:21px 0}
+button strong{display:block;font-size:clamp(19px,2vw,25px)}
+button span{color:#c2c4d9;display:block;font-size:15px}
+button .num{margin-right:15px}
+button[aria-pressed=true] strong,button:hover strong{color:var(--ice)}
+button[aria-pressed=true]{border-color:var(--ice)}
+#tribute{background:linear-gradient(115deg,#191632,#23152c 87%);border-block:1px solid var(--line);padding:78px 0}
+#tribute .wrap{display:grid;grid-template-columns:.9fr 1.1fr;gap:7%;align-items:center}
+.poster{position:relative;min-height:420px;display:flex;flex-direction:column;justify-content:space-between;padding:26px 30px;overflow:hidden;background:linear-gradient(#2c2550aa,#46254b20 50%,#140e2efa),url('promo/cover.jpg') 50% center/cover;border-radius:9px}
+.poster b{font:1000 italic clamp(105px,14vw,210px)/1 Arial,sans-serif;letter-spacing:-.1em;color:#fff7e9;align-self:center;padding-right:.13em;text-shadow:0 6px 0 #ef548499}
+.poster small{align-self:flex-end;font-size:10px}
+#tribute h2{margin:20px 0}
+#tribute p+p{margin-top:15px}
+#tribute strong{color:var(--peach)}
+.end{text-align:center;padding:96px 6%}
+.end .label{justify-content:center}
+.end h2{margin:18px 0 29px}
+footer.wrap{font-size:13px;color:#a8adc0;border-top:1px solid var(--line);padding:26px 0 40px;flex-wrap:wrap}
+@media(max-width:800px){
+ .lead,.deck,#tribute .wrap{grid-template-columns:1fr;gap:25px}
+ .nav a:first-child{display:none}
+ .frame img{aspect-ratio:1.93}
+ .poster{min-height:250px}
+ section.wrap,#tribute,.end{padding-block:54px}
+ .hero:before{background-position:51% center}
+ .hero:after{background:linear-gradient(90deg,#090819b8,transparent),linear-gradient(0deg,#0b0c19 1%,#0b0c1980 55%,transparent)}
+ .hero .wrap{padding:57px 0}
+ button{padding:15px 0}
+}
+@media(max-width:460px){
+ .wrap{width:90%}header{min-height:64px;gap:10px}
+ .nav{font-size:12px;gap:14px}.brand{font-size:10px;gap:7px}
+ .cta,.alt{padding:11px 15px;gap:10px;font-size:14px}
+ .label{font-size:10px}.hero{min-height:540px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+footer.wrap{padding-bottom:110px}
+#musicDock{position:fixed;right:clamp(12px,3vw,42px);bottom:calc(14px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:12px;z-index:10;background:#101429f5;color:var(--paper);border:1px solid #80f6e277;border-radius:32px;padding:0 17px;box-shadow:0 8px 32px #05081366;max-width:94vw}
+#musicSwitch{display:flex;align-items:center;gap:10px;color:var(--ice);font:bold 14px/1.5 system-ui;border:0;padding:13px 0;white-space:nowrap}
+#musicLevel{accent-color:var(--ice);width:clamp(64px,18vw,100px);cursor:pointer}
+#musicLevel:focus-visible{outline:2px solid var(--peach)}
+.eq{height:17px;display:flex;gap:3px;align-items:center}
+.eq i{height:40%;width:3px;background:var(--ice);border-radius:4px}
+.eq i:nth-child(2){height:100%;animation-delay:-.4s!important}
+.eq i:nth-child(3){height:68%;animation-delay:-.2s!important}
+@media(prefers-reduced-motion:no-preference){.on .eq i{animation:bounce .68s ease-in-out infinite alternate}}
+@keyframes bounce{from{transform:scaleY(.35)}to{transform:scaleY(1.2)}}
+@media(max-width:600px){.hero .wrap{padding-bottom:94px}#musicDock{right:10px;gap:9px;padding:0 14px}}
+</style>
+</head>
+<body id="top">
+<header class="wrap">
+<a class="brand" href="#top"><b>E<i></i></b> E STUDIOS</a>
+<nav class="nav" aria-label="推坑網頁導覽"><a href="#explore">玩法介紹</a><a href="#tribute">致敬 GTA 6</a><a class="back" href="./index.html#menu">回到遊戲 ↗</a></nav>
+</header>
+<main>
+<div class="hero"><div class="wrap">
+<div class="label">FM 97.4　/　海霧市　03:03</div>
+<h1 lang="en">DEAD<br>AIR</h1><h2>死訊頻道</h2>
+<p>凌晨三點，電台宣讀了妹妹的死訊。<br>三分鐘後，她打來了。</p>
+<div class="buttons"><a class="cta" href="./index.html#menu">進入遊戲 <span>↗</span></a><a class="alt" href="#watch">▶　看精華</a></div>
+</div></div>
+<section class="wrap" id="watch">
+<div class="label">01　/　故事預告</div>
+<div class="lead"><h2>把音量轉大。<br>聽聽<em>第十一秒。</em></h2>
+<p>小滿把一卷母帶藏在海市路口。錄音裡混進了一段警用頻道的倒數，而機場有一架載著「死者」的班機。循著五個任務追到西岸電台，最後一刀，換你來剪。</p></div>
+<video controls playsinline preload="none" poster="promo/rain.jpg" aria-label="死訊頻道配樂精華，穿越街區、起飛與北環競速"><source src="promo/preview.mp4?v=2" type="video/mp4"></video>
+<div class="row caption"><span class="num">DEAD AIR　/　G16</span><span>遊戲預告剪輯精華 · 影片播放時背景音樂會暫停</span></div>
+</section>
+<section class="wrap" id="explore">
+<div class="label">02　/　自由探索</div>
+<h2 style="margin-top:20px">今晚想怎麼逛海霧市？</h2>
+<div class="deck">
+<div class="frame" aria-live="polite"><img id="photo" src="promo/rain.jpg" alt="雨中的紅色跑車駛過霓虹街道"><small id="mark">01 / CITY DRIVE</small></div>
+<div class="options" role="group" aria-label="選擇場景預覽">
+<button aria-pressed="true" data-img="rain" data-label="01 / CITY DRIVE" data-alt="雨中的紅色跑車駛過霓虹街道"><strong><i class="num">01</i>雨夜兜風</strong><span>把電台調到 Flash FM 或 Worldwide FM。按 V 切換電影視角，看車燈劃過濕亮的路面。</span></button>
+<button aria-pressed="false" data-img="sky" data-label="02 / SKYDIVE" data-alt="彩色降落傘滑過海霧市的屋頂"><strong><i class="num">02</i>飛過天際線</strong><span>從東側機場起飛，越過屋頂後按 F 跳傘。試著從空中找出剛才開車經過的那條街。</span></button>
+<button aria-pressed="false" data-img="race" data-label="03 / NORDRING" data-alt="北環山道的車群正朝方格線駛來"><strong><i class="num">03</i>北環山道</strong><span>和八名電腦車手一起起跑。選擇 ION X，每圈有 14 秒氮氣加速，你會留到最後一條直線嗎？</span></button>
+</div></div>
+</section>
+<section id="tribute"><div class="wrap">
+<div class="poster" aria-hidden="true"><small>INSPIRATION　 /　 06</small><b>VI</b><small>海霧市　·　DEAD AIR</small></div>
+<div><div class="label">03　/　創作致敬</div>
+<h2>從《GTA 6》<br>到我們的<em>海霧市</em></h2>
+<p>《Grand Theft Auto VI》預告裡，最讓我們想按下暫停的，是那些主角不在畫面中央的時刻。夕陽落在水面上，車流穿過街口，遠處的窗戶一盞盞亮著。光看一個街角，就會好奇下一條街有什麼。</p>
+<p><strong>我們把這份好奇留在海霧市。</strong>你可以追著任務走，也可以繞遠路，換一個電台，等雨停了再出發。從跑車旁的低角度跟拍，到跳傘時俯瞰整座城市，這些視角是我們對開放世界敘事的致敬。</p>
+<p><strong>但這座城市有自己的聲音。</strong>在 FM 97.4，同一段錄音可以揭穿謊言，也可能暴露倖存者的姓名。這是我們想讓你帶出遊戲的問題。</p>
+</div></div></section>
+<div class="end"><div class="label">FM 97.4　/　ON AIR</div><h2>如果只能播一次，<br>你會留下哪一句？</h2><a class="cta" href="./index.html#menu">回到遊戲主選單　↗</a></div>
+</main>
+<footer class="wrap"><div>G16　沈昱呈・陳定緯<br>本頁為非官方學生創作，圖像與影片均取自《死訊頻道》專案。</div><a href="#top">回到頂端 ↑</a></footer>
+<aside id="musicDock" aria-label="推坑頁聲音控制">
+<audio id="theme" src="./promo/theme.mp3" preload="metadata" loop></audio>
+<button id="musicSwitch" type="button" aria-pressed="false"><span class="eq" aria-hidden="true"><i></i><i></i><i></i></span><span id="musicStatus" aria-live="polite">開啟聲音</span></button>
+<input type="range" id="musicLevel" aria-label="網頁音量" min="0" max="100" value="45">
+</aside>
+<script>
+const choices=document.querySelectorAll(".options button");
+for (const button of choices) button.addEventListener("click",()=>{
+  for(const item of choices) item.setAttribute("aria-pressed",String(item===button));
+  const {img,label,alt}=button.dataset;
+  const photo=document.getElementById("photo");
+  photo.src="promo/"+img+".jpg";
+  photo.alt=alt;
+  document.getElementById("mark").textContent=label;
+});
+(() => {
+  const music = document.getElementById('theme');
+  const clip = document.querySelector('video');
+  const switcher = document.getElementById('musicSwitch');
+  const level = document.getElementById('musicLevel');
+  const caption = document.getElementById('musicStatus');
+  const dock = document.getElementById('musicDock');
+  const read = key => {try {return localStorage.getItem('promo974.'+key)} catch {return null}};
+  const keep = (key,v) => {try {localStorage.setItem('promo974.'+key,String(v))} catch {}};
+  let enabled = read('enabled') !== 'false';
+  let blocked = false, broken = false, token = 0;
+  const saved = Number(read('level'));
+  let lastVolume = saved > 0 && saved <= 100 ? saved : 45;
+  level.value = lastVolume;
+  function applyVolume(){
+    const value = Number(level.value);
+    try { music.volume = value/100; clip.volume = value/100; } catch {}
+    clip.muted = !enabled;
+    level.setAttribute('aria-valuetext',value+'%');
+  }
+  function draw(){
+    const active = enabled && (!clip.paused || (!blocked && !broken));
+    dock.classList.toggle('on',active && (!music.paused || !clip.paused));
+    switcher.setAttribute('aria-pressed',String(active));
+    caption.textContent = !enabled ? '開啟聲音' :
+      !clip.paused ? '關閉聲音' : broken ? '重試音樂' :
+      blocked ? '開啟聲音' : '關閉聲音';
+  }
+  function sync(){
+    const id = ++token;
+    if (!enabled || !clip.paused || document.hidden) {
+      music.pause(); draw(); return;
+    }
+    blocked=false;
+    music.play().then(()=>{
+      if(id!==token)return;
+      broken=false; draw();
+    }).catch(err=>{
+      if(id!==token)return;
+      blocked=true; broken=err.name==='NotSupportedError'||!!music.error; draw();
+    });
+    draw();
+  }
+  function setEnabled(on){
+    enabled=on;
+    if(enabled && broken){broken=false;music.load()}
+    if(enabled && +level.value===0)level.value=lastVolume;
+    blocked=false;keep('enabled',enabled);applyVolume();sync();
+  }
+  switcher.addEventListener('click',()=>setEnabled(!enabled || (clip.paused && (blocked || broken))));
+  level.addEventListener('input',()=>{
+    if(+level.value>0){ lastVolume=+level.value;keep('level',lastVolume); }
+    setEnabled(+level.value>0);
+  });
+  clip.addEventListener('play',sync);
+  clip.addEventListener('pause',sync);
+  clip.addEventListener('volumechange',()=>{
+    if (clip.paused || document.hidden) return;
+    const on=!clip.muted && clip.volume>0;
+    if(on){level.value=Math.round(clip.volume*100);lastVolume=+level.value;keep('level',lastVolume);music.volume=clip.volume}
+    if(enabled!==on){enabled=on;keep('enabled',on)}
+    draw();
+  });
+  music.addEventListener('playing',draw);
+  music.addEventListener('error',()=>{broken=true;draw()});
+  document.addEventListener('visibilitychange',sync);
+  window.addEventListener('pagehide',()=>{++token;music.pause()});
+  window.addEventListener('pageshow',event=>{if(event.persisted)sync()});
+  applyVolume();sync();
+})();
+</script>
+</body></html>

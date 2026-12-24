@@ -3569,6 +3569,7 @@ function intro() {
     "<p>凌晨三點，電台宣讀了妹妹的死訊。<br>三分鐘後，她打來了。</p>",
     [
       ["新遊戲　▶", newGame],
+      ["推坑網頁", () => window.location.assign("./recommend.html")],
       ["北環山道　⚑", () => openRidge(true)],
       ["成就　" + achievementCount() + "/" + achievementCatalog.length, () => showAchievements(intro)],
       ["搖桿", () => showPadGuide(true)],
@@ -6255,6 +6256,8 @@ $("skip").onclick = skipScene;
 let padClock = performance.now(),
   logoStart = null;
 let last = performance.now();
+// 從推坑頁回來時直接進主選單，保留原有存檔與載入流程。
+if (window.location.hash === "#menu") studioEnd();
 function frame(now) {
   now = Math.max(now, last);
   let dt = min(0.085, (now - last) / 1000);
